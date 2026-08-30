@@ -21,18 +21,46 @@ import sys
 from datetime import UTC, datetime, timedelta
 from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
-from typing import TYPE_CHECKING, Union
+from json import JSONEncoder
+from typing import TYPE_CHECKING, Any, ClassVar, NotRequired, TypedDict, Union
 
 from gap import CalendarColorEnum, CalendarService, EventsDraft, LocalTimeZoneEnum
 
 if TYPE_CHECKING:
     from argparse import Namespace
+    from collections.abc import Callable
 
     from gap._types import EventsDraftTyped
 
 LOGGER: logging.Logger = logging.getLogger()
 LOG_PATH: Path = Path(__file__).parent.joinpath("logs")
 TIMESTAMP_FORMAT = "%d/%m | %H:%M(%Z)"
+
+
+class DumpParameters(TypedDict, total=False):
+    skipkeys: bool
+    ensure_ascii: bool
+    check_circular: bool
+    allow_nan: bool
+    cls: type[JSONEncoder] | None
+    indent: None | int | str
+    separators: tuple[str, str] | None
+    default: Callable[[Any], Any] | None
+    sort_keys: bool
+
+
+class WriteDataParametersPartial(DumpParameters):
+    file_name: str
+    data: NotRequired[bytes | dict[Any, Any] | str | list[str]]
+    path: Path
+    mode: NotRequired[str]
+
+
+class WriteDataParameters(DumpParameters):  # noqa: D101
+    file_name: str
+    data: bytes | dict[Any, Any] | str | list[str]
+    path: Path
+    mode: str
 
 # My gitignored dev config. Real Calendar IDs live in here, not in this file.
 # Copy `local_example.ini` to `local.ini` if you do not have one yet.
@@ -45,7 +73,15 @@ DWEEB_FAMILY_NAME = "Dweeb Family"
 class LogHandler:
     """Stdout plus a rotating file handler, so a long session leaves a trail."""
 
-    def __init__(self, level: int = logging.INFO) -> None:
+    code_formats: ClassVar[list[str]] = ["excel", "nc", "ml", " nim", " ps", " prolog", "thor"]
+    default_code_format: str = "ps"
+
+    def __init__(self, sentry: str = "", level: int = logging.INFO, webhook_url: str = "", local_dev: bool = True) -> None:  # noqa: D107
+        if not local_dev:
+            LOGGER.info("Sentry SDK is Enabled -- Flag: %s", local_dev)
+            # sentry_sdk.init(dsn=sentry, integrations=[...])
+        else:
+            LOGGER.warning("Sentry SDK is Disabled -- Flag: %s", local_dev)
         LOG_PATH.mkdir(exist_ok=True)
         formatter = logging.Formatter(
             fmt="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
