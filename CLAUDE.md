@@ -73,9 +73,9 @@ def example(path: Path, value: str | None = None) -> dict[str, str]:
 
     Parameters
     -----------
-    path: :class:`Path`
+    path : :class:`Path`
         Description of path.
-    value: :class:`str | None`, optional
+    value : :class:`str | None`, optional
         Description of value, by default None.
 
     Returns

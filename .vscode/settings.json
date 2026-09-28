@@ -1,4 +1,5 @@
 {
+    "python.analysis.supportRestructuredText": true,
     "autoDocstring.customTemplatePath": "./gap/numpy_templates/numpy_overwrite.mustache",
     "autoDocstring.startOnNewLine": false,
     "autoDocstring.quoteStyle": "\"\"\"",
