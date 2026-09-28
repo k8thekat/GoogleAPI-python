@@ -632,7 +632,7 @@ class CalendarService(GoogleService):
         calendars: list[CalendarList] = []
         page_token: Union[str, None] = None
         while True:
-            page = CalendarListEntry(**self.service.calendarList().list(pageToken=page_token).execute())
+            page = CalendarListEntry(**self.service.calendar_list().list(pageToken=page_token).execute())
             if len(page.events) == 0:
                 LOGGER.info("<%s.get_calendars> | Unable to find any Calendars in our CalendarList.", type(self).__name__)
             calendars.extend(page.events)
@@ -774,7 +774,7 @@ class MailService(GoogleService):
             The account profile.
 
         """
-        request: HttpRequest = self.service.users().getProfile(userId=user_id)
+        request: HttpRequest = self.service.users().get_profile(userId=user_id)
         return MailUserProfile(**request.execute())
 
     def get_labels(self, user_id: str = "me") -> list[MailUserLabel]:
@@ -922,6 +922,31 @@ class MailService(GoogleService):
         """
         request: HttpRequest = self.service.users().drafts().create(userId=user_id, body=body.prepared())
         return MailDraft(**request.execute())
+
+    def send_message(self, body: MailMessage, user_id: str = "me") -> MailMessage:
+        """Send a composed message straight away, without going through a Draft.
+
+        `body` is an :class:`email.message.EmailMessage` underneath, so anything the stdlib
+        can build (a text + HTML alternative, extra headers like `List-Unsubscribe`) goes
+        through as is. Covered by the `gmail.compose` scope we already ask for.
+
+        Parameters
+        -----------
+        body : :class:`MailMessage`
+            The message to send, with its To/From/Subject headers set.
+        user_id : :class:`str`, optional
+            The ID of the Google Account, by default "me".
+
+        Returns
+        --------
+        :class:`MailMessage`
+            The sent message as the API reports it (id, thread id and labels, no payload).
+
+        """
+        # messages().send takes the raw message on its own, where drafts().create
+        # wants it wrapped in {"message": ...}, so we don't reuse prepared() here.
+        request: HttpRequest = self.service.users().messages().send(userId=user_id, body={"raw": body.to_base64()})
+        return MailMessage(**request.execute())
 
     def get_drafts(self, user_id: str = "me", max_results: int = 100) -> MailDraftList:
         """List the Drafts in the mailbox.

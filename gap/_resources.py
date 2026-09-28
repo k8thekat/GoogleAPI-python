@@ -45,6 +45,8 @@ __all__ = (
 )
 
 
+# * Calendar API
+
 class EventsResource(Resource):
     """Typing shim for the `events()` collection of the Calendar API.
 
@@ -87,10 +89,12 @@ class CalendarResource(Resource):
         """The Events collection."""
         return super().events()  # type: ignore[misc]
 
-    def calendarList(self) -> CalendarListResource:
+    def calendar_list(self) -> CalendarListResource:
         """The CalendarList collection."""
         return super().calendarList()  # type: ignore[misc]
 
+
+# * Gmail API
 
 class MailDraftsResource(Resource):
     """Typing shim for `users().drafts()` of the Gmail API.
@@ -145,34 +149,42 @@ class MailMessagesResource(Resource):
     def get(self, **kwargs: Any) -> HttpRequest:
         return super().get(**kwargs)  # type: ignore[misc]
 
+    def send(self, **kwargs: Any) -> HttpRequest:
+        return super().send(**kwargs)  # type: ignore[misc]
+
 
 class MailUsersResource(Resource):
-    """Typing shim for the `users()` collection of the Gmail API."""
+    """Typing shim for the `users()` collection of the Gmail API.
 
-    def getProfile(self, **kwargs: Any) -> HttpRequest:
+    https://developers.google.com/workspace/gmail/api/reference/rest/v1/users
+    """
+
+    def get_profile(self, **kwargs: Any) -> HttpRequest:
         """The profile of this user."""
         return super().getProfile(**kwargs)  # type: ignore[misc]
 
-    def labels(self, **kwargs: Any) -> MailLabelsResource:
+    def labels(self) -> MailLabelsResource:
         """The Labels collection for this user."""
-        return super().labels(**kwargs)  # type: ignore[misc]
+        return super().labels()  # type: ignore[misc]
 
-    def messages(self, **kwargs: Any) -> MailMessagesResource:
+    def messages(self) -> MailMessagesResource:
         """The Messages collection for this user."""
-        return super().messages(**kwargs)  # type: ignore[misc]
+        return super().messages()  # type: ignore[misc]
 
-    def drafts(self, **kwargs: Any) -> MailDraftsResource:
+    def drafts(self) -> MailDraftsResource:
         """The Drafts collection for this user."""
-        return super().drafts(**kwargs)  # type: ignore[misc]
+        return super().drafts()  # type: ignore[misc]
 
 
 class MailUserResource(Resource):
     """Typing shim for the root Gmail v1 service returned by `build()`."""
 
-    def users(self, **kwargs: Any) -> MailUsersResource:
+    def users(self) -> MailUsersResource:
         """The Users collection."""
-        return super().users(**kwargs)  # type: ignore[misc]
+        return super().users()  # type: ignore[misc]
 
+
+# * Keep API
 
 class KeepNotesResource(Resource):
     """Typing shim for the `notes()` collection of the Keep API.

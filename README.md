@@ -185,7 +185,12 @@ message = MailMessage().to_email(
     subject="Sent via GAP",
     body="Hello from the wrapper.",
 )
+
+# Save as a draft.
 draft = mail.create_draft(body=message)
+
+# Or send it straight away.
+sent = mail.send_message(body=message)
 ```
 
 ## Keep (Workspace)

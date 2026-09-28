@@ -1,5 +1,23 @@
 # Changelog
 
+## Added `MailService.send_message()` and Resource shim cleanup
+
+# gap/services.py *w/Claude
+- Added `send_message()` — sends a composed `MailMessage` directly via `users.messages.send`, without going through a Draft.
+    - Uses `{"raw": ...}` body shape (not `prepared()`, which wraps for the drafts endpoint).
+    - Covered by the existing `gmail.compose` scope; no re-consent needed.
+- Renamed `getProfile()` call to `get_profile()` and `calendarList()` call to `calendar_list()` to match snake_case convention.
+
+# gap/_resources.py *w/Claude
+- Added `send` shim to `MailMessagesResource`, completing the `list`/`get`/`send` set.
+- Renamed `getProfile` shim to `get_profile` and `calendarList` shim to `calendar_list`; the `super()` calls still reach the real camelCase methods.
+- Removed unnecessary `**kwargs` from collection accessors (`labels`, `messages`, `drafts`, `users`) to match Calendar and Keep pattern.
+- Added `# *` section headers between API groups.
+- Added missing Google API reference link to `MailUsersResource`.
+
+# gap/__init__.py
+- Version bump to 5.1.0; reconciled `version_info` (was 5.0.2) with `__version__`.
+
 ## Keep sync log level fix
 
 # gap/services.py
