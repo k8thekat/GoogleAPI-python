@@ -1,3 +1,5 @@
+# Version - 5.1.0 - [c1a197e](https://github.com/k8thekat/GoogleAPI-python/commit/c1a197e)
+
 # Changelog
 
 ## Added `MailService.send_message()` and Resource shim cleanup
