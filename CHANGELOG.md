@@ -1,3 +1,158 @@
+# Version - 5.1.1 - [5505415](https://github.com/k8thekat/GoogleAPI-python/commit/5505415)
+## Release notes
+- `CalendarService.get_calendar_list()` and `MailService.get_profile()` work again. In 5.1.0 each raised an `AttributeError`.
+
+## Style pass
+- *Claude AI-Assisted*
+- Removed the em dashes from the code, the docs and the config comments.
+- Reworded the sentences those dashes joined.
+
+### gap/services.py
+- Updated the optional `gpsoauth` import to a lookup by name.
+	- A plain import needed a type ignore that was wrong whenever the extra was installed, or missing.
+- Fixed 70 docstring parameters to read `name : type`.
+- Added blank lines in `_build_parts()`.
+
+### gap/_keep.py
+- Fixed 13 docstring parameters to read `name : type`.
+- Updated four docstring types to the `_KeepChildT` the signatures use.
+- Reformatted with ruff.
+
+### gap/_calendar.py
+- Fixed 10 docstring parameters to read `name : type`.
+- Updated the `data` type in `validate_keys()` to match its signature.
+
+### gap/_mail.py
+- Fixed 9 docstring parameters to read `name : type`.
+
+### gap/_utils.py
+- Fixed 2 docstring parameters to read `name : type`.
+
+### gap/_resources.py
+- Reformatted with ruff.
+
+### local.py
+- Fixed the docstring, which said the file is git ignored.
+
+### CLAUDE.md
+- Fixed the `local.py` line, which said the file is git ignored.
+
+## Resource shim names
+- *Claude AI-Assisted*
+- Bumped the version to `5.1.1`.
+
+### gap/_resources.py
+- Fixed `calendar_list()` and `get_profile()`, renamed back to `calendarList()` and `getProfile()`.
+	- `build()` returns Google's own Resource, which only has the camelCase names.
+- Added a comment that a shim method keeps Google's name.
+
+### gap/services.py
+- Fixed the two calls that used the snake_case names.
+
+## Dev tooling moved to neko_devkit
+- *Claude AI-Assisted*
+
+### local.py
+- Removed the copied `LogHandler`, `Launcher`, `upgrade()` and the JSON dump TypedDicts.
+	- Added imports of `Launcher`, `build_parser` and `run_launcher` from neko_devkit in their place.
+- Updated `CONFIG_PATH` to read `.local.ini`.
+
+### gap/numpy_templates/docstring_attrs.py
+- Removed the script, `neko-docstring-attrs` from neko_devkit replaces it.
+	- The wheel no longer ships it.
+
+### .vscode/tasks.json
+- Updated the docstring attribute tasks to run `neko-docstring-attrs` from the venv.
+- Added the two "Docstring: Check Parameters" tasks from Python_Template.
+
+### .local.ini.sample
+- Renamed from `local_example.ini`.
+
+### .gitignore
+- Updated the project folders and the ini file to take a `.` prefix.
+	- The old `local.ini` name stays ignored.
+
+### pyproject.toml
+- Added the `neko-devkit` dev dependency, sourced from git at `v0.4.0`.
+- Updated the ruff and pyright excludes from `logs` to `.logs`.
+
+### uv.lock
+- Added `neko-devkit` 0.4.0.
+
+### .github/workflows/changelog.yml
+- Moved the neko_devkit pin to v0.4.0.
+
+## License metadata
+- *Claude AI-Assisted*
+
+### pyproject.toml
+- Updated `license` to the SPDX string `GPL-3.0-or-later`.
+	- setuptools drops the table form on 2027-02-18.
+- Added `license-files`.
+- Removed the license classifier.
+- Raised the `setuptools` minimum to `77.0`.
+
+### CLAUDE.md
+- Updated the `setuptools` minimum under Tooling.
+
+## Global rules pointer
+- *Claude AI-Assisted*
+
+### CLAUDE.md
+- Added a pointer to the global CLAUDE.md and CODING_STYLE.md.
+- Fixed the docstring parameter rule to `name : type`.
+	- Its own example and the global rule both put a space before the colon.
+
+## neko_devkit pin
+- *Claude AI-Assisted*
+
+### .github/workflows/changelog.yml
+- Moved the neko_devkit pin to v0.3.1.
+	- It writes the subject line as the theme for a commit with no theme line.
+
+## neko_devkit changelog
+- *Claude AI-Assisted*
+
+### .github/workflows/changelog.yml
+- Replaced with the neko_devkit workflow, pinned to v0.2.0.
+- Moved the trigger from `main` to `development`.
+	- `neko-changelog` skips the commits on main.
+
+### .github/scripts/gen_changelog.py
+- Removed, `neko-changelog` replaces it.
+
+### CHANGELOG.md
+- Added the 5.1.0 version header for `neko-changelog`.
+
+## Changelog generator fixes
+
+
+### .github/scripts/gen_changelog.py *w/Claude
+- Version lookup also accepts the older `## Version -` header.
+- Fixed the first line of every commit being dropped; `git log` was passed `'--format="%B"'`, and without a shell the quotes are literal.
+	- Theme headers were lost and a `$` first line was never skipped once a release spanned more than one commit.
+- Headers are one `#` deeper than the commit line and always spaced, so `# file.py` becomes `## file.py` and `## Sub` nests as `### Sub`.
+- Branch check uses `git branch --show-current` instead of the first line of `git branch`, which is alphabetical.
+- The branch error message reported the closed `changelog` file instead of the branch.
+
+## Docstring separator and docs alignment
+
+
+### gap/numpy_templates/numpy_overwrite.mustache
+- Fixed parameter separator from `name:` to `name :` (space before colon) to match numpydoc spec.
+
+### CLAUDE.md
+- Updated docstring example to match the corrected template.
+
+### NOTES.md
+- Corrected `$` prefix explanation; each hidden line needs its own `$`.
+
+### .vscode/settings.json
+- Enabled `python.analysis.supportRestructuredText` so Pylance renders `:class:` roles in hovers.
+
+### uv.lock
+- Added lockfile.
+
 # Version - 5.1.0 - [c1a197e](https://github.com/k8thekat/GoogleAPI-python/commit/c1a197e)
 
 # Changelog
