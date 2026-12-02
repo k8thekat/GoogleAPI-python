@@ -296,6 +296,11 @@ personal = [
     { name = "gpsoauth" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "neko-devkit" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "google-api-python-client", specifier = ">=2.198.0" },
@@ -307,7 +312,7 @@ requires-dist = [
 provides-extras = ["personal"]
 
 [package.metadata.requires-dev]
-dev = []
+dev = [{ name = "neko-devkit", git = "ssh://git@github.com/k8thekat/neko_devkit.git?rev=v0.4.0" }]
 
 [[package]]
 name = "google-api-core"
@@ -426,6 +431,11 @@ sdist = { url = "https://files.pythonhosted.org/packages/5f/f7/abb373e5757eaec4b
 wheels = [
     { url = "https://files.pythonhosted.org/packages/57/b0/0e52c878c53f245edd3a11020f20979b3f490f245af532c7cae3027754b5/idna-3.19-py3-none-any.whl", hash = "sha256:815e7be7a7806d54abb586dc943addc79e8b2ee16915059658cbeff4b1b43bf4", size = 68550, upload-time = "2026-08-18T05:14:22.343Z" },
 ]
+
+[[package]]
+name = "neko-devkit"
+version = "0.4.0"
+source = { git = "ssh://git@github.com/k8thekat/neko_devkit.git?rev=v0.4.0#f7599e2726e21514470a93c111c6be81e5d1f879" }
 
 [[package]]
 name = "oauthlib"

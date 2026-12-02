@@ -5,6 +5,8 @@ client_secret.json
 *_secret.json
 *_token.json
 calendar_ids.py
+.local.ini
+# The name before the `.` prefix, kept so an old copy with real Calendar IDs is never committed.
 local.ini
 
 # Byte-compiled / optimized / DLL files
@@ -86,9 +88,9 @@ dmypy.json
 *.sqlite3
 
 # Cache
-cache/
+.cache/
 
 # Project specific
-*logs
-*local_data/
-_responses/
+.logs/
+.local_data/
+.responses/

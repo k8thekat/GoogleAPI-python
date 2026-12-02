@@ -69,7 +69,7 @@ target-version = "py312"
 line-length = 140
 
 [tool.ruff.lint]
-exclude = ["docs/extensions/*.py", "logs"]
+exclude = ["docs/extensions/*.py", ".logs"]
 select = ["ALL"]
 ignore = [
     "ANN401",
@@ -138,7 +138,7 @@ venv = ".venv"
 typeCheckingMode = "strict"
 pythonVersion = "3.12"
 include = ["gap"]
-exclude = ["logs/**", "**/.venv/**", "**/node_modules", "**/__pycache__", "**/.*", "build/**"]
+exclude = [".logs/**", "**/.venv/**", "**/node_modules", "**/__pycache__", "**/.*", "build/**"]
 useLibraryCodeForTypes = true
 reportIncompatibleMethodOverride = false
 # `googleapiclient` ships no type information — `Resource` is built dynamically at
@@ -150,5 +150,10 @@ reportUnknownMemberType = false
 reportUnknownVariableType = false
 reportUnknownArgumentType = false
 
+[tool.uv.sources]
+neko-devkit = { git = "ssh://git@github.com/k8thekat/neko_devkit.git", rev = "v0.4.0" }
+
 [dependency-groups]
-dev = []
+dev = [
+    "neko-devkit",
+]

@@ -1,5 +1,5 @@
-; Template for local.ini — copy this to local.ini and fill in your own values.
-; local.ini is gitignored; this file is not, so never put real IDs here.
+; Template for .local.ini — copy this to .local.ini and fill in your own values.
+; .local.ini is gitignored; this file is not, so never put real IDs here.
 ;
 ; The structure here is what `gap` itself reads: `ini_load()` takes the [GAP]
 ; section and `ini_load_calendars()` takes [GAP.Calendars] as a name = id map.
