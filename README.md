@@ -1,4 +1,4 @@
-# GAP — GoogleAPI-Python
+# GAP - GoogleAPI-Python
 
 ---
 
@@ -10,9 +10,9 @@ A typed Python wrapper around Google's API client libraries, giving you Calendar
 
 ---
 
-- One shared OAuth2 flow (`GoogleService`) — token caching, refresh and the local-server login handshake are handled once, not per service.
+- One shared OAuth2 flow (`GoogleService`): token caching, refresh and the local-server login handshake are handled once for every service.
 - API responses are deserialized into typed model classes (`Events`, `EventsList`, `MailMessage`, `KeepNote`, ...) so you get attribute access and autocomplete instead of nested `dict` lookups.
-- `Enum`-backed values for colors, event types, timezones and mail formats — no more magic strings.
+- `Enum`-backed values for colors, event types, timezones and mail formats, no more magic strings.
 - Draft classes (`EventsDraft`, `KeepNoteDraft`) validate your payload *before* it hits the API.
 - Fully typed and verified with Pyright in strict mode. Ships `py.typed`.
 
@@ -42,7 +42,7 @@ Every service needs an OAuth2 client secret from the [Google Cloud Console](http
 
 1. Create a project and enable the API you want (Calendar, Gmail and/or Keep).
 2. Create an **OAuth client ID** of type *Desktop app* and download the JSON.
-3. Save it as `client_secret.json` in a directory of your choosing — that directory is your `token_path`.
+3. Save it as `client_secret.json` in a directory of your choosing. That directory is your `token_path`.
 
 On first run the wrapper opens a browser for you to authorize, then caches the token
 next to your secret (`calendar_token.json`, `mail_token.json`, `keep_token.json`).
@@ -73,15 +73,15 @@ calendar = CalendarService.from_ini(file=Path("./local.ini"))
 ```
 
 `from_ini` lives on `GoogleService`, so `MailService` and `KeepService` get it too.
-A relative `TOKEN_PATH` is anchored to the ini file, never the CWD — the same config
+A relative `TOKEN_PATH` is anchored to the ini file, never the CWD, so the same config
 resolves the same way no matter which directory you run from. Absolute paths (and `~`)
 are honoured as written.
-Note this configures *where* the credentials live — it does not replace them, since
+Note this configures *where* the credentials live, it does not replace them, since
 `client_secret.json` and the token cache are Google's own formats.
 
 ### Storing your Calendar IDs
 
-`CalendarService` also picks up a `[GAP.Calendars]` section — a plain `name = id`
+`CalendarService` also picks up a `[GAP.Calendars]` section, a plain `name = id`
 mapping, so you can keep as many Calendars as you like out of your source:
 
 ```ini
@@ -125,7 +125,7 @@ directly if you want the pairs without a service attached.
 > returns notes your app created or that were explicitly shared with it.
 
 > ⚠️ `KeepServicePersonal` uses the private Android `notes/v1/changes` endpoint
-> for consumer `@gmail.com` accounts. It is **not** a `GoogleService` subclass —
+> for consumer `@gmail.com` accounts. It is **not** a `GoogleService` subclass,
 > it handles its own auth via `gpsoauth` master-token exchange. Install with
 > `pip install gap[personal]` to pull the `gpsoauth` dependency.
 

@@ -5,7 +5,7 @@ this file is for things we cannot fix from here, or have not yet confirmed.
 
 ---
 
-## Google Keep — Workspace API, account type
+## Google Keep - Workspace API, account type
 
 .. warning::
     The official Keep API (`keep.googleapis.com` v1) is a **Google Workspace** service.
@@ -15,13 +15,13 @@ this file is for things we cannot fix from here, or have not yet confirmed.
 
 .. note::
     `notes.list` is widely reported to return only the notes the *authenticated app*
-    created, plus notes explicitly shared with it — i.e. not a mirror of the account's
+    created, plus notes explicitly shared with it, i.e. not a mirror of the account's
     Keep. This is **unverified**: it appears in neither the API overview nor the
     `notes.list` reference, both of which read as though the user's notes are returned.
     Treat it as a caveat to confirm before paying for a Workspace seat on the strength
     of it.
 
-## Google Keep — consumer API, no specification
+## Google Keep - consumer API, no specification
 
 .. warning::
     `KeepServicePersonal` speaks `notes/v1/changes`, a private endpoint Google has never
@@ -41,12 +41,12 @@ this file is for things we cannot fix from here, or have not yet confirmed.
     gates. They change what the server sends back. Send the set verbatim; pruning ones
     that look unnecessary is how you get responses missing fields.
 
-## Google Keep — consumer API, structural constraints
+## Google Keep - consumer API, structural constraints
 
 .. warning::
     A `LIST` node carries no array of its children. The relationship exists only
     child to parent via `parentId`, so **a checklist payload cannot express "I no longer
-    have this entry"**. Removal has to be written on the entry itself — `KeepItemsPersonal`
+    have this entry"**. Removal has to be written on the entry itself. `KeepItemsPersonal`
     sets the `deleted` timestamp on `__delitem__` for exactly this reason. A removal the
     server is never told about simply returns on the next sync.
 
@@ -60,12 +60,12 @@ this file is for things we cannot fix from here, or have not yet confirmed.
     Blob parts (image, drawing, audio) arrive in the `nodes` array and are parsed but not
     modelled. `KeepBasePersonal.from_raw()` returns `None` for them.
 
-## Google Keep — consumer API, credentials
+## Google Keep - consumer API, credentials
 
 .. warning::
     A master token is an **account** credential, not a scoped one. Unlike the per service
     OAuth tokens the rest of the package uses, it is exchangeable for tokens to any Google
-    service on the account. Keep it in a secrets store — never beside `client_secret.json`,
+    service on the account. Keep it in a secrets store, never beside `client_secret.json`,
     and never in the repo. Revoke it from the account's device list if the host is ever
     compromised.
 

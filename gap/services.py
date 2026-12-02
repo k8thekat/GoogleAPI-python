@@ -21,6 +21,7 @@ Software Foundation, 51 Franklin Street - Fifth Floor, Boston, MA
 
 from __future__ import annotations
 
+import importlib
 import json
 import logging
 from configparser import ConfigParser
@@ -34,10 +35,12 @@ import requests
 
 # Optional: only `KeepServicePersonal` needs it, and it is not a dependency of the
 # package. Guarded so importing `gap` still works without the extra installed.
+# Looked up by name, because a plain `import` needs a type ignore that is only correct while the extra
+# is missing, and the `None` below needs another that is only correct while it is installed.
 try:
-    import gpsoauth  # pyright: ignore[reportMissingImports]
+    gpsoauth: Any = importlib.import_module("gpsoauth")
 except ImportError:  # pragma: no cover - exercised only without the extra.
-    gpsoauth = None  # type: ignore[assignment]
+    gpsoauth = None
 
 from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
@@ -103,11 +106,11 @@ def ini_load(file: Path, options: list[str], section: str = INI_SECTION) -> list
 
     Parameters
     -----------
-    file: :class:`Path`
+    file : :class:`Path`
         The ini file to read.
-    options: list[:class:`str`]
+    options : list[:class:`str`]
         The option names to pull, e.g. ["TOKEN_PATH"].
-    section: :class:`str`, optional
+    section : :class:`str`, optional
         The ini section to read them from, by default "GAP".
 
     Returns
@@ -128,7 +131,7 @@ def ini_load(file: Path, options: list[str], section: str = INI_SECTION) -> list
         raise FileNotFoundError(f"<ini_load> | Failed to load file. | Path: {file.as_posix()}")
 
     # The `list` converter lets a comma separated option come back as a real list via
-    # `settings.getlist(...)` — handy for things like a set of calendar IDs.
+    # `settings.getlist(...)`, handy for a set of calendar IDs.
     settings = ConfigParser(converters={"list": lambda setting: [value.strip() for value in setting.split(",")]})
     settings.read(filenames=file)
 
@@ -147,9 +150,9 @@ def resolve_ini_path(file: Path, value: str) -> Path:
 
     Parameters
     -----------
-    file: :class:`Path`
+    file : :class:`Path`
         The ini file the value came out of.
-    value: :class:`str`
+    value : :class:`str`
         The path as written in the ini, absolute or relative.
 
     Returns
@@ -179,9 +182,9 @@ def ini_load_calendars(file: Path, section: str = INI_CALENDAR_SECTION) -> list[
 
     Parameters
     -----------
-    file: :class:`Path`
+    file : :class:`Path`
         The ini file to read.
-    section: :class:`str`, optional
+    section : :class:`str`, optional
         The ini section to read them from, by default "GAP.Calendars".
 
     Returns
@@ -200,7 +203,7 @@ def ini_load_calendars(file: Path, section: str = INI_CALENDAR_SECTION) -> list[
         raise FileNotFoundError(f"<ini_load_calendars> | Failed to load file. | Path: {file.as_posix()}")
 
     # Calendar names are user facing, so keep the case they were typed in. `ConfigParser`
-    # lowercases option keys by default — that is fine for `TOKEN_PATH` in `ini_load`,
+    # lowercases option keys by default. That is fine for `TOKEN_PATH` in `ini_load`,
     # but it would turn a `Work` Calendar into `work`.
     settings = ConfigParser()
     settings.optionxform = str  # type: ignore[method-assign, assignment]
@@ -217,7 +220,7 @@ class GoogleService:
     """The shared OAuth2 handling every Google service in this package sits on.
 
     Subclasses declare `service_name`, `service_version`, `token_name` and `SCOPES`
-    then add their own endpoint methods — they must NOT re-implement the credential
+    then add their own endpoint methods. They must NOT re-implement the credential
     dance below.
 
     The flow is: load a cached token if we have one, refresh it if it went stale,
@@ -225,7 +228,7 @@ class GoogleService:
 
     Parameters
     -----------
-    token_path: :class:`Path`
+    token_path : :class:`Path`
         The directory holding your `client_secret.json`. The service's token file is
         written here after the first authorization.
 
@@ -269,12 +272,12 @@ class GoogleService:
     def from_ini(cls, file: Path, section: str = INI_SECTION) -> Self:
         """Build the service using the `TOKEN_PATH` from an ini file.
 
-        Note this configures *where* the credentials live — it does not replace them.
+        Note this configures *where* the credentials live, it does not replace them.
         Google's `client_secret.json` and the cached `*_token.json` are Google's own
         formats and still have to be JSON.
 
         A relative `TOKEN_PATH` is resolved against the ini file's own directory, not the
-        CWD — so `TOKEN_PATH = .` means "next to the ini" and a clone works unedited no
+        CWD, so `TOKEN_PATH = .` means "next to the ini" and a clone works unedited no
         matter where you run it from. An absolute path is used as written.
 
         ```ini
@@ -286,9 +289,9 @@ class GoogleService:
 
         Parameters
         -----------
-        file: :class:`Path`
+        file : :class:`Path`
             The ini file to read, e.g. `Path("./local.ini")`.
-        section: :class:`str`, optional
+        section : :class:`str`, optional
             The ini section to read from, by default "GAP".
 
         Returns
@@ -356,8 +359,8 @@ class GoogleService:
             try:
                 creds.refresh(request=Request())
             except RefreshError as e:
-                # Revoked, or cached against a different set of SCOPES than we now ask for
-                # — Google rejects the renewal either way. Fall through to the browser
+                # Revoked, or cached against a different set of SCOPES than we now ask for.
+                # Google rejects the renewal either way. Fall through to the browser
                 # rather than making the user work out that the token file needs deleting.
                 LOGGER.warning("<%s> | Could not renew %s, re-authorizing. | %s", type(self).__name__, token_file, e)
                 creds = None
@@ -365,7 +368,7 @@ class GoogleService:
             creds = None
 
         if creds is None:
-            # No usable token — send the user through the browser login.
+            # No usable token, send the user through the browser login.
             LOGGER.info("<%s> | No valid token found, starting the local authorization flow.", type(self).__name__)
             flow: InstalledAppFlow = InstalledAppFlow.from_client_secrets_file(
                 client_secrets_file=str(self._find_secret()),
@@ -387,7 +390,7 @@ class CalendarService(GoogleService):
 
     Parameters
     -----------
-    token_path: :class:`Path`
+    token_path : :class:`Path`
         The directory holding your `client_secret.json`.
 
     Attributes
@@ -404,7 +407,7 @@ class CalendarService(GoogleService):
     token_name: ClassVar[str] = "calendar_token.json"
     SCOPES: ClassVar[list[str]] = ["https://www.googleapis.com/auth/calendar"]
 
-    # Per instance, not a ClassVar — two services pointed at different accounts must not
+    # Per instance. Two services pointed at different accounts must not
     # share a Calendar list.
     calendars: list[CalendarID]
 
@@ -430,9 +433,9 @@ class CalendarService(GoogleService):
 
         Parameters
         -----------
-        file: :class:`Path`
+        file : :class:`Path`
             The ini file to read, e.g. `Path("./local.ini")`.
-        section: :class:`str`, optional
+        section : :class:`str`, optional
             The ini section to read `TOKEN_PATH` from, by default "GAP".
 
         Returns
@@ -458,7 +461,7 @@ class CalendarService(GoogleService):
 
         Parameters
         -----------
-        name: :class:`str`
+        name : :class:`str`
             The Calendar name as written in the ini, matched case insensitively.
 
         Returns
@@ -484,7 +487,7 @@ class CalendarService(GoogleService):
 
         Parameters
         -----------
-        event: :class:`EventsDraft`
+        event : :class:`EventsDraft`
             The draft to pull the fields from.
 
         Returns
@@ -501,7 +504,7 @@ class CalendarService(GoogleService):
 
         Parameters
         -----------
-        event: :class:`Events`
+        event : :class:`Events`
             The Event to delete.
 
         Raises
@@ -527,12 +530,12 @@ class CalendarService(GoogleService):
 
         Parameters
         -----------
-        event_id: :class:`str`
+        event_id : :class:`str`
             The ID of the Event. See the :attr:`Events.id` value.
-        calendar_id: :class:`str`, optional
+        calendar_id : :class:`str`, optional
             The Calendar ID to look under, by default "primary".
-        timezone: :class:`LocalTimeZoneEnum` | None, optional
-            Time zone used in the response, by default None — which uses the Calendar's own.
+        timezone : :class:`LocalTimeZoneEnum` | None, optional
+            Time zone used in the response, by default None, which uses the Calendar's own.
 
         Returns
         --------
@@ -559,17 +562,17 @@ class CalendarService(GoogleService):
 
         Parameters
         -----------
-        calendar_id: :class:`str`, optional
+        calendar_id : :class:`str`, optional
             The Calendar ID to pull from, by default "primary".
-        since_time: :class:`datetime` | None, optional
-            The start of the window, by default None — which is `datetime.now()`.
-        upto_time: :class:`datetime` | None, optional
-            The end of the window, by default None — which is 30 days out from now.
-        max_results: :class:`int`, optional
+        since_time : :class:`datetime` | None, optional
+            The start of the window, by default None, which is `datetime.now()`.
+        upto_time : :class:`datetime` | None, optional
+            The end of the window, by default None, which is 30 days out from now.
+        max_results : :class:`int`, optional
             How many Events to return at most, by default 10.
-        single_events: :class:`bool`, optional
+        single_events : :class:`bool`, optional
             Expand recurring Events into individual instances, by default True.
-        order_by: :class:`str`, optional
+        order_by : :class:`str`, optional
             "startTime" orders by start date/time ascending and requires `single_events`.
             "updated" orders by last modification time ascending. By default "startTime".
 
@@ -579,7 +582,7 @@ class CalendarService(GoogleService):
             The matching Events.
 
         """
-        # Resolved here rather than in the signature — a `datetime.now()` default is
+        # Resolved here. A `datetime.now()` default in the signature is
         # evaluated once at import and would pin the window to interpreter start.
         if since_time is None:
             since_time = datetime.now(tz=UTC)
@@ -605,7 +608,7 @@ class CalendarService(GoogleService):
 
         Parameters
         -----------
-        value: :class:`datetime`
+        value : :class:`datetime`
             The boundary to render. A naive value is read as local time.
 
         Returns
@@ -637,7 +640,7 @@ class CalendarService(GoogleService):
                 LOGGER.info("<%s.get_calendars> | Unable to find any Calendars in our CalendarList.", type(self).__name__)
             calendars.extend(page.events)
 
-            # No token means that was the last page — break regardless of what we got.
+            # No token means that was the last page, break regardless of what we got.
             page_token = page.next_page_token
             if not page_token:
                 break
@@ -659,7 +662,7 @@ class CalendarService(GoogleService):
 
         Parameters
         -----------
-        calendar: list[:class:`CalendarID`] | None, optional
+        calendar : list[:class:`CalendarID`] | None, optional
             The Calendars to pull from, by default None. When omitted we use the
             Calendars from the ini (see `from_ini()`).
 
@@ -671,7 +674,7 @@ class CalendarService(GoogleService):
         Raises
         -------
         :exc:`ValueError`
-            If no Calendars were passed and none are configured — otherwise this would
+            If no Calendars were passed and none are configured, otherwise this would
             quietly hand back an empty list.
 
         """
@@ -695,14 +698,14 @@ class CalendarService(GoogleService):
     def update_event(self, old_event: Events, event_draft: Union[EventsDraft, EventsDraftTyped]) -> Events:
         """Update an existing Event with the fields from a draft.
 
-        Re-fetches the Event first so we send back a complete body — the API's update
+        Re-fetches the Event first so we send back a complete body, the API's update
         is a replace, not a merge.
 
         Parameters
         -----------
-        old_event: :class:`Events`
+        old_event : :class:`Events`
             The Event to update; only its `id` and `calendar_id` are used.
-        event_draft: :class:`EventsDraft` | :class:`EventsDraftTyped`
+        event_draft : :class:`EventsDraft` | :class:`EventsDraftTyped`
             The fields to overwrite on the Event.
 
         Returns
@@ -712,7 +715,7 @@ class CalendarService(GoogleService):
 
         """
         event: Events = self.get_event(event_id=old_event.id, calendar_id=old_event.calendar_id)
-        # `changes` is the API's camelCase shape either way — `to_dict()` builds a request
+        # `changes` is the API's camelCase shape either way. `to_dict()` builds a request
         # body, and `EventsDraftTyped` mirrors one. Our attributes are snake_case, so
         # convert before applying or we set a shadow field the update body then dupes.
         changes: dict[str, Any] = event_draft.to_dict() if isinstance(event_draft, EventsDraft) else dict(event_draft)
@@ -747,7 +750,7 @@ class MailService(GoogleService):
     service_version: ClassVar[str] = "v1"
     token_name: ClassVar[str] = "mail_token.json"
     # Read plus draft/send, which is everything the methods below touch. This used to be
-    # `https://mail.google.com/` — full mailbox control, delete included — which is far
+    # `https://mail.google.com/` (full mailbox control, delete included), which is far
     # more than we need to hand an application.
     SCOPES: ClassVar[list[str]] = [
         "https://www.googleapis.com/auth/gmail.readonly",
@@ -765,7 +768,7 @@ class MailService(GoogleService):
 
         Parameters
         -----------
-        user_id: :class:`str`, optional
+        user_id : :class:`str`, optional
             The ID of the Google Account, by default "me".
 
         Returns
@@ -782,7 +785,7 @@ class MailService(GoogleService):
 
         Parameters
         -----------
-        user_id: :class:`str`, optional
+        user_id : :class:`str`, optional
             The ID of the Google Account, by default "me".
 
         Returns
@@ -794,10 +797,10 @@ class MailService(GoogleService):
         response: dict[str, Any] = self.service.users().labels().list(userId=user_id).execute()
         labels: list[MailUserLabel] = [MailUserLabel(**label) for label in response.get("labels", [])]
 
-        # Replace rather than extend — this mirrors the last response, and appending to it
+        # Replace the list. It mirrors the last response, and appending to it
         # gave us every label twice on the second call.
-        # Uppercase because it is part of our public surface, but it is a per-instance
-        # cache rather than a constant — pyright reads the casing as the latter.
+        # Uppercase because it is part of our public surface. It is a per-instance cache,
+        # and pyright reads the casing as a constant.
         self.LABELS = [{"name": label.name, "id": label.id} for label in labels]  # pyright: ignore[reportConstantRedefinition]
         return labels
 
@@ -821,19 +824,19 @@ class MailService(GoogleService):
 
         Parameters
         -----------
-        query: :class:`str`, optional
+        query : :class:`str`, optional
             A Gmail search query, e.g. "from:billing@example.com has:attachment",
-            by default "" — every message.
-        label_ids: list[:class:`str`] | None, optional
+            by default "", which matches every message.
+        label_ids : list[:class:`str`] | None, optional
             Only match messages carrying all of these Label IDs, by default None.
-            IDs, not names — see :meth:`get_labels` or the `LABELS` cache.
-        max_results: :class:`int`, optional
+            - These are IDs, see :meth:`get_labels` or the `LABELS` cache for the ID of a name.
+        max_results : :class:`int`, optional
             How many results to return on this page, by default 100.
-        page_token: :class:`str` | None, optional
-            The `nextPageToken` of a previous call, by default None — the first page.
-        include_spam_trash: :class:`bool`, optional
+        page_token : :class:`str` | None, optional
+            The `nextPageToken` of a previous call, by default None for the first page.
+        include_spam_trash : :class:`bool`, optional
             Whether to search SPAM and TRASH as well, by default False.
-        user_id: :class:`str`, optional
+        user_id : :class:`str`, optional
             The ID of the Google Account, by default "me".
 
         Returns
@@ -878,13 +881,13 @@ class MailService(GoogleService):
 
         Parameters
         -----------
-        message_id: :class:`str`
+        message_id : :class:`str`
             The ID of the message to fetch; this is the :attr:`MailMessage.id` attribute
             off a :meth:`search_messages` result.
-        message_format: :class:`MailFormatEnum` | :class:`str` | None, optional
-            How much of the message to return, by default None — the API's own default.
+        message_format : :class:`MailFormatEnum` | :class:`str` | None, optional
+            How much of the message to return, by default None for the API's own default.
             Use `MailFormatEnum.full` if you want the parsed headers and body parts.
-        user_id: :class:`str`, optional
+        user_id : :class:`str`, optional
             The ID of the Google Account, by default "me".
 
         Returns
@@ -909,9 +912,9 @@ class MailService(GoogleService):
 
         Parameters
         -----------
-        body: :class:`MailMessage`
+        body : :class:`MailMessage`
             The message to save as a Draft.
-        user_id: :class:`str`, optional
+        user_id : :class:`str`, optional
             The ID of the Google Account, by default "me".
 
         Returns
@@ -953,9 +956,9 @@ class MailService(GoogleService):
 
         Parameters
         -----------
-        user_id: :class:`str`, optional
+        user_id : :class:`str`, optional
             The ID of the Google Account, by default "me".
-        max_results: :class:`int`, optional
+        max_results : :class:`int`, optional
             How many Drafts to return at most, by default 100.
 
         Returns
@@ -977,11 +980,11 @@ class MailService(GoogleService):
 
         Parameters
         -----------
-        message_id: :class:`str`
+        message_id : :class:`str`
             The ID of the Draft to fetch; this is the :attr:`MailDraft.id` attribute.
-        message_format: :class:`MailFormatEnum` | :class:`str` | None, optional
-            How much of the message to return, by default None — the API's own default.
-        user_id: :class:`str`, optional
+        message_format : :class:`MailFormatEnum` | :class:`str` | None, optional
+            How much of the message to return, by default None for the API's own default.
+        user_id : :class:`str`, optional
             The ID of the Google Account, by default "me".
 
         Returns
@@ -1015,11 +1018,11 @@ class MailService(GoogleService):
 
         Parameters
         -----------
-        message_id: :class:`str`
+        message_id : :class:`str`
             The ID of the Draft to overwrite.
-        body: :class:`MailMessage`
+        body : :class:`MailMessage`
             The replacement message.
-        user_id: :class:`str`, optional
+        user_id : :class:`str`, optional
             The ID of the Google Account, by default "me".
 
         Returns
@@ -1037,11 +1040,11 @@ class MailService(GoogleService):
 
         Parameters
         -----------
-        message_id: :class:`str`
+        message_id : :class:`str`
             The ID of the Draft to append to.
-        body: :class:`str`
+        body : :class:`str`
             The text to append.
-        user_id: :class:`str`, optional
+        user_id : :class:`str`, optional
             The ID of the Google Account, by default "me".
 
         Returns
@@ -1080,7 +1083,7 @@ class KeepService(GoogleService):
     ------
     The official Keep API is a **Google Workspace** service. It will not authorize a
     personal Gmail account, and :meth:`list_notes` only returns notes this app created
-    plus notes explicitly shared with it — it is NOT a mirror of an account's Keep.
+    plus notes explicitly shared with it. It is NOT a mirror of an account's Keep.
     See `ISSUES.md` for the details.
 
     """
@@ -1096,7 +1099,7 @@ class KeepService(GoogleService):
 
         Parameters
         -----------
-        draft: :class:`KeepNoteDraft`
+        draft : :class:`KeepNoteDraft`
             The note contents to create.
 
         Returns
@@ -1113,7 +1116,7 @@ class KeepService(GoogleService):
 
         Parameters
         -----------
-        name: :class:`str`
+        name : :class:`str`
             The note resource name ("notes/xxxx") or the bare ID.
 
         Returns
@@ -1135,11 +1138,11 @@ class KeepService(GoogleService):
 
         Parameters
         -----------
-        page_size: :class:`int`, optional
+        page_size : :class:`int`, optional
             How many notes to return per page, by default 20.
-        note_filter: :class:`str`, optional
+        note_filter : :class:`str`, optional
             A Keep API filter expression, by default "trashed=false".
-        page_token: :class:`str` | None, optional
+        page_token : :class:`str` | None, optional
             A continuation token from a previous :attr:`KeepNoteList.next_page_token`, by default None.
 
         Returns
@@ -1156,7 +1159,7 @@ class KeepService(GoogleService):
 
         Parameters
         -----------
-        note: :class:`KeepNote` | :class:`str`
+        note : :class:`KeepNote` | :class:`str`
             The note to delete.
 
         Raises
@@ -1184,7 +1187,7 @@ class KeepService(GoogleService):
         return name if name.startswith("notes/") else f"notes/{name}"
 
 
-# * Consumer Keep — NOT a `GoogleService`.
+# * Consumer Keep. It does NOT subclass `GoogleService`.
 #   Uses Android master token auth against the consumer backend, not OAuth2.
 #   One endpoint, delta sync rather than REST resources.
 
@@ -1199,13 +1202,13 @@ KEEP_OAUTH_SCOPES: str = "oauth2:https://www.googleapis.com/auth/memento https:/
 KEEP_ANDROID_APP: str = "com.google.android.keep"
 KEEP_CLIENT_SIG: str = "38918a453d07199354f8b19af05ec6562ced5788"
 
-# ! Must stay constant — the master token is bound to it; a new value registers a new device.
+# ! Must stay constant. The master token is bound to it, and a new value registers a new device.
 ANDROID_ID: str = "0123456789abcdef"
 
 # ! Opaque server feature gates. Send verbatim; pruning them changes what comes back.
 CAPABILITIES: tuple[str, ...] = ("NC", "PI", "LB", "AN", "SH", "DR", "TR", "IN", "SNB", "MI", "CO")
 
-# * Default timeout — neither `requests` nor `httplib2` sets one by default.
+# * Default timeout, neither `requests` nor `httplib2` sets one by default.
 REQUEST_TIMEOUT: float = 30.0
 
 
@@ -1216,21 +1219,21 @@ class KeepSyncError(Exception):
 class KeepServicePersonal:
     """Google Keep for a consumer `@gmail.com` account.
 
-    NOT a :class:`GoogleService` subclass — uses Android master token auth.
+    NOT a :class:`GoogleService` subclass, it uses Android master token auth.
     See :class:`KeepService` for the Workspace API.
 
     Parameters
     -----------
-    email: :class:`str`
+    email : :class:`str`
         The account address.
-    master_token: :class:`str`
+    master_token : :class:`str`
         From :meth:`exchange_token`. See the warning below.
-    queue_interval: :class:`float` | None, optional
+    queue_interval : :class:`float` | None, optional
         Seconds between flushes of the edit queue, by default `QUEUE_INTERVAL`.
 
     Warnings
     ---------
-    A master token is an *account* credential, not a scoped one — it is exchangeable for
+    A master token is an *account* credential with no scope. It is exchangeable for
     tokens to any Google service on the account. Keep it in a secrets store, never beside
     `client_secret.json`.
 
@@ -1240,7 +1243,7 @@ class KeepServicePersonal:
     QUEUE_INTERVAL: ClassVar[float] = 1.0
 
     def __init__(self, email: str, master_token: str, queue_interval: Union[float, None] = None) -> None:
-        # ! Fail early — missing dependency is a packaging problem.
+        # ! Fail early, a missing dependency is a packaging problem.
         if gpsoauth is None:
             raise KeepSyncError(f"{type(self).__name__} needs the `personal` extra: pip install gap[personal]")
 
@@ -1250,34 +1253,34 @@ class KeepServicePersonal:
         self._master_token: str = master_token
         self._access_token: Union[str, None] = None
         self._version: Union[str, None] = None
-        # * Client session identifier — not a secret, never used for auth.
+        # * Client session identifier. It is no secret and is never used for auth.
         session_suffix: int = randrange(1000000000, 9999999999)  # noqa: S311
         self._session_id: str = f"s--{int(datetime.now(tz=UTC).timestamp() * 1000)}--{session_suffix}"
 
         # * Every part that exists, keyed by id.
         self._parts: dict[str, KeepBasePersonal] = {}
-        # * Parts with unsent edits — keyed by id so repeated edits coalesce.
+        # * Parts with unsent edits, keyed by id so repeated edits coalesce.
         self._queued: dict[str, KeepBasePersonal] = {}
         # * Current fold's entries by id. Empty outside of `_build_parts()`.
         self._pending: dict[str, NotePersonalPartsTyped] = {}
-        # * True while folding a server response — suppresses queueing server changes back.
+        # * True while folding a server response, it suppresses queueing server changes back.
         self._applying: bool = False
 
     @classmethod
     def exchange_token(cls, email: str, oauth_token: str, android_id: str = ANDROID_ID) -> dict[str, str]:
         """Exchange a browser `oauth_token` cookie for a long lived master token.
 
-        Sign in at https://accounts.google.com/EmbeddedSetup, click "I agree" — the page
-        then hangs, which is expected — and read the `oauth_token` cookie. It starts with
+        Sign in at https://accounts.google.com/EmbeddedSetup, click "I agree" and read the
+        `oauth_token` cookie. The page hangs after the click, which is expected. It starts with
         `oauth2_4/` and is single use.
 
         Parameters
         -----------
-        email: :class:`str`
+        email : :class:`str`
             The account address the token is minted for.
-        oauth_token: :class:`str`
+        oauth_token : :class:`str`
             The single use `oauth_token` cookie from the EmbeddedSetup flow.
-        android_id: :class:`str`, optional
+        android_id : :class:`str`, optional
             The device identifier bound to the resulting token, by default ANDROID_ID.
 
         Returns
@@ -1291,19 +1294,19 @@ class KeepServicePersonal:
             raise KeepSyncError(f"{cls.__name__}.exchange_token needs the `personal` extra: pip install gap[personal]")
 
         response: dict[str, str] = gpsoauth.exchange_token(email, oauth_token, android_id)
-        # Only logged on the failure branch — a successful response holds the token.
+        # Only logged on the failure branch, a successful response holds the token.
         if "Token" not in response:
             LOGGER.warning("<%s.exchange_token> | No master token in response. | %s", cls.__name__, response)
         return response
 
     @property
     def version(self) -> Union[str, None]:
-        """The sync cursor. `None` is a cold start — the key is omitted, not nulled."""
+        """The sync cursor. `None` is a cold start, where the key is left out of the request."""
         return self._version
 
     @version.setter
     def version(self, value: Union[str, None]) -> None:
-        # * Collapse "" to None — single "I know nothing" value for the payload builder.
+        # * Collapse "" to None, a single "I know nothing" value for the payload builder.
         self._version = value or None
 
     def __enter__(self) -> Self:
@@ -1311,12 +1314,12 @@ class KeepServicePersonal:
         return self
 
     def __exit__(self, *_: object) -> None:
-        """Flush on the way out. Errors propagate — a failed sync must not look clean."""
+        """Flush on the way out. Errors propagate, a failed sync must not look clean."""
         self.sync()
 
-    # * Part bookkeeping — called by models, not by callers.
+    # * Part bookkeeping, for the models to call.
     def get_part(self, part_id: str) -> Union[KeepBasePersonal, None]:
-        """Look a part up by id. Local only — never a request."""
+        """Look a part up by id. Local only, never a request."""
         return self._parts.get(part_id)
 
     def register_part(self, part: KeepBasePersonal) -> None:
@@ -1325,7 +1328,7 @@ class KeepServicePersonal:
         Raises
         -------
         :exc:`ValueError`
-            If a different object is already registered under that id — always a bug, and
+            If a different object is already registered under that id. It is always a bug, and
             overwriting would orphan whatever was there.
 
         """
@@ -1337,7 +1340,7 @@ class KeepServicePersonal:
     def queue_part(self, part: KeepBasePersonal) -> None:
         """Mark a part as having unsent edits. Keyed by id, so repeats coalesce.
 
-        Ignored while a server response is being folded in — see `_applying`.
+        Ignored while a server response is being folded in, see `_applying`.
         """
         if self._applying is True:
             return
@@ -1347,11 +1350,11 @@ class KeepServicePersonal:
         """Write every part's raw payload and the cursor to disk.
 
         For recovery, and for checking the shapes this module assumes against a real
-        response — dump after a cold start and you have ground truth.
+        response. Dump after a cold start and you have ground truth.
 
         Parameters
         -----------
-        path: :class:`Path`
+        path : :class:`Path`
             The file to write. Overwritten if it exists.
 
         """
@@ -1367,13 +1370,13 @@ class KeepServicePersonal:
     def sync(self, **params: Any) -> None:
         """Exchange queued edits with the server and fold the response into the graph.
 
-        Failure leaves the graph and queue untouched — the next call retries.
+        Failure leaves the graph and queue untouched, the next call retries.
 
         Parameters
         -----------
-        **params: :class:`Any`
-            Forwarded to :meth:`_post`, and from there to `requests.post` — `timeout`,
-            `proxies`, and so on. `timeout` defaults to `REQUEST_TIMEOUT`.
+        **params : :class:`Any`
+            Forwarded to :meth:`_post`, and from there to `requests.post`, eg. `timeout`
+            and `proxies`. `timeout` defaults to `REQUEST_TIMEOUT`.
 
         Raises
         -------
@@ -1398,7 +1401,7 @@ class KeepServicePersonal:
             outbound = []
 
             if response.get("forceFullResync") is True:
-                # ! Cursor unusable — restart cold. Pending edits go out on the retry.
+                # ! Cursor unusable, restart cold. Pending edits go out on the retry.
                 LOGGER.warning("<%s.sync> | Full resync demanded; restarting cold. | %s", type(self).__name__, self.email)
                 self.version = None
                 self.sync(**params)
@@ -1410,7 +1413,7 @@ class KeepServicePersonal:
             if response.get("truncated") is not True:
                 break
 
-        # Commit — graph, then cursor, then queue. Only reached on a clean exchange.
+        # Commit the graph, then the cursor, then the queue. Only reached on a clean exchange.
         self._build_parts(raws=pages)
         self.version = version
         self._queued.clear()
@@ -1420,11 +1423,11 @@ class KeepServicePersonal:
 
         Parameters
         -----------
-        nodes: list[dict[:class:`str`, :class:`Any`]]
+        nodes : list[dict[:class:`str`, :class:`Any`]]
             The parts being sent. Empty for a read.
-        version: :class:`str` | None
+        version : :class:`str` | None
             The cursor. `None` omits `targetVersion` entirely, which is a cold start.
-        **params: :class:`Any`
+        **params : :class:`Any`
             Passed through to `requests.post`.
 
         Returns
@@ -1462,7 +1465,7 @@ class KeepServicePersonal:
             If Google returns no `Auth` value.
 
         """
-        # * Narrowing guard — `__init__` already refused, but pyright can't see across methods.
+        # * Narrowing guard. `__init__` already refused, but pyright can't see across methods.
         if gpsoauth is None:  # pragma: no cover - unreachable via __init__.
             raise KeepSyncError(f"{type(self).__name__} needs the `personal` extra: pip install gap[personal]")
 
@@ -1509,7 +1512,7 @@ class KeepServicePersonal:
         """Fold a whole exchange's worth of entries into the graph.
 
         Pages are collapsed by id first so ordering does not matter. Only root entries
-        are constructed here — each one builds its own children from `_pending`.
+        are constructed here, each one builds its own children from `_pending`.
         """
         self._pending = {raw["id"]: raw for raw in raws}
         self._applying = True
@@ -1517,11 +1520,14 @@ class KeepServicePersonal:
             for raw in list(self._pending.values()):
                 if raw.get("parentId") != KEEP_ROOT:
                     continue
+
                 existing: Union[KeepBasePersonal, None] = self._parts.get(raw["id"])
                 if existing is not None:
                     existing.update(raw=raw)
                     continue
+
                 KeepBasePersonal.from_raw(raw=raw, service=self)
+
             self._update_orphans()
         finally:
             self._applying = False

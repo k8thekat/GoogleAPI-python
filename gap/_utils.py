@@ -41,7 +41,7 @@ _IRREGULAR_FIELDS: dict[str, str] = {"iCalUID": "ical_uid"}
 _IRREGULAR_FIELDS_INVERTED: dict[str, str] = {snake: camel for camel, snake in _IRREGULAR_FIELDS.items()}
 
 
-# * Field names are a small fixed set per API — cache turns conversion into a dict lookup.
+# * Field names are a small fixed set per API. The cache turns conversion into a dict lookup.
 #   `_IRREGULAR_FIELDS` is filled at import and never mutated, so the cache stays valid.
 @lru_cache(maxsize=512)
 def to_snake_case(field: str) -> str:
@@ -49,7 +49,7 @@ def to_snake_case(field: str) -> str:
 
     Parameters
     -----------
-    field: :class:`str`
+    field : :class:`str`
         The JSON key as it arrived, e.g. "nextPageToken".
 
     Returns
@@ -74,7 +74,7 @@ def to_camel_case(field: str) -> str:
 
     Parameters
     -----------
-    field: :class:`str`
+    field : :class:`str`
         The attribute name, e.g. "next_page_token".
 
     Returns

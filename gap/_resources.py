@@ -49,6 +49,7 @@ __all__ = (
 
 # * Calendar API
 
+
 class EventsResource(Resource):
     """Typing shim for the `events()` collection of the Calendar API.
 
@@ -97,6 +98,7 @@ class CalendarResource(Resource):
 
 
 # * Gmail API
+
 
 class MailDraftsResource(Resource):
     """Typing shim for `users().drafts()` of the Gmail API.
@@ -187,6 +189,7 @@ class MailUserResource(Resource):
 
 
 # * Keep API
+
 
 class KeepNotesResource(Resource):
     """Typing shim for the `notes()` collection of the Keep API.

@@ -91,7 +91,7 @@ class KeepTypeEnum(StrEnum):
     """The kind of object a consumer Keep payload entry describes.
 
     This is the wire's `type` field. The names are ours; the values are Google's, and
-    the mismatch is deliberate — a `LIST` on the wire is a Checklist here.
+    the mismatch is deliberate. A `LIST` on the wire is a Checklist here.
 
     Enums
     ------
@@ -102,7 +102,7 @@ class KeepTypeEnum(StrEnum):
     item: str
         An entry belonging to a checklist, or to another item when nested.
     blob: str
-        An attachment — image, drawing or audio.
+        An image, drawing or audio attachment.
 
     """
 
@@ -113,7 +113,7 @@ class KeepTypeEnum(StrEnum):
 
 
 class LocalTimeZoneEnum(StrEnum):
-    """The US timezones, as IANA names — which is the format the Google API expects."""
+    """The US timezones, as IANA names, which is the format the Google API expects."""
 
     EST = "America/New_York"
     CST = "America/Chicago"

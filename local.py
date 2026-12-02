@@ -1,4 +1,4 @@
-"""Developer driver for GAP. Gitignored and NOT shipped in the package.
+"""Developer driver for GAP. NOT shipped in the package.
 
 Run things by hand without having to spin up a REPL:
 
@@ -8,8 +8,7 @@ Run things by hand without having to spin up a REPL:
     python local.py --upgrade <pkg> # uv sync -n --upgrade-package <pkg>
 
 Reads `.local.ini` for the token path and my Calendar IDs. Copy
-`.local.ini.sample` over to it before the first run. Both this file and
-`.local.ini` are gitignored.
+`.local.ini.sample` over to it before the first run. `.local.ini` is gitignored.
 """
 
 from __future__ import annotations
@@ -29,7 +28,7 @@ if TYPE_CHECKING:
 LOGGER: logging.Logger = logging.getLogger()
 
 # My gitignored dev config. Real Calendar IDs live in here, not in this file.
-# Copy `.local.ini.sample` to `.local.ini` if you do not have one yet.
+# Copy `.local.ini.sample` to `.local.ini` if the file is missing.
 CONFIG_PATH: Path = Path(__file__).parent.joinpath(".local.ini")
 
 # The Calendar I test against, as named in the ini's [GAP.Calendars] section.
@@ -41,8 +40,8 @@ def build_test_draft(calendar_id: str) -> EventsDraft:
 
     Parameters
     -----------
-    calendar_id: :class:`str`
-        The Calendar to hang the Event off of — see `CalendarService.resolve_calendar()`.
+    calendar_id : :class:`str`
+        The Calendar to hang the Event off of, see `CalendarService.resolve_calendar()`.
 
     Returns
     --------
@@ -63,7 +62,7 @@ def build_test_draft(calendar_id: str) -> EventsDraft:
 
 
 def local_test() -> None:
-    """Scratch space — put whatever you are poking at right now in here."""
+    """Scratch space, put whatever you are poking at right now in here."""
     calendar = CalendarService.from_ini(file=CONFIG_PATH)
     print(calendar.get_calendar_list())
 

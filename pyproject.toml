@@ -40,7 +40,7 @@ keywords = ["google", "api", "calendar", "gmail", "keep"]
 
 [project.optional-dependencies]
 # Consumer Keep support (`KeepServicePersonal`) only. It authenticates against Google's
-# private Android endpoint with a master token, which none of the official libraries do —
+# private Android endpoint with a master token, which none of the official libraries do,
 # so the dependency stays out of the base install for the majority who only want the
 # Calendar, Gmail and Workspace Keep services.
 #
@@ -141,7 +141,7 @@ include = ["gap"]
 exclude = [".logs/**", "**/.venv/**", "**/node_modules", "**/__pycache__", "**/.*", "build/**"]
 useLibraryCodeForTypes = true
 reportIncompatibleMethodOverride = false
-# `googleapiclient` ships no type information — `Resource` is built dynamically at
+# `googleapiclient` ships no type information. `Resource` is built dynamically at
 # runtime and `HttpRequest.execute()` returns Unknown. Under strict that floods every
 # call site with noise we cannot fix from here, so the Unknown-* reports are off.
 # Everything WE write is still fully checked.

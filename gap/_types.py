@@ -224,7 +224,7 @@ class MailLabelTyped(TypedDict, total=False):
 
 
 class KeepNoteBodyTyped(TypedDict, total=False):
-    """The body of a Keep note — either a `text` block or a `list` of checklist items."""
+    """The body of a Keep note, either a `text` block or a `list` of checklist items."""
 
     text: dict[str, str]
     list: dict[str, list[dict[str, Any]]]
@@ -254,7 +254,7 @@ class KeepNoteListTyped(TypedDict, total=False):
 
 
 # ---------------------------------------------------------------------------
-# Consumer Keep — the `changes` endpoint.
+# Consumer Keep, the `changes` endpoint.
 #
 # These are the shapes `KeepServicePersonal` sees, and they share nothing with the
 # Workspace `KeepNote*Typed` above. Every entry in the `nodes` array is one of the three
@@ -263,7 +263,7 @@ class KeepNoteListTyped(TypedDict, total=False):
 class NotePersonalTimestampsTyped(TypedDict, total=False):
     """The timestamp block carried by every part.
 
-    `trashed` and `deleted` are always present, set to the epoch when false — which is
+    `trashed` and `deleted` are always present, set to the epoch when false, which is
     why both read as a comparison rather than a null check.
     """
 
@@ -279,7 +279,7 @@ class NotePersonalLabelTyped(TypedDict, total=False):
     """One label reference on a note.
 
     A removed label stays in the array with a real `deleted` timestamp rather than being
-    dropped — that tombstone is how the removal propagates.
+    dropped. That tombstone is how the removal propagates.
     """
 
     labelId: str
@@ -291,7 +291,7 @@ class NotePersonalPartTyped(TypedDict, total=False):
 
     Deliberately does NOT declare `type`. That key is the discriminator the two concrete
     shapes below narrow on, and a TypedDict subclass may not re-declare an inherited key
-    with a narrower type — pyright rejects it as an incompatible variable override. Left
+    with a narrower type. Pyright rejects it as an incompatible variable override. Left
     off the base, each subclass is free to pin it to its own `Literal`.
     """
 
@@ -308,7 +308,7 @@ class NotePersonalPartTyped(TypedDict, total=False):
 
 
 class NotePersonalTyped(NotePersonalPartTyped, total=False):
-    """A top level entry — `parentId` is "root". Covers both a note and a checklist."""
+    """A top level entry, where `parentId` is "root". Covers both a note and a checklist."""
 
     # Required so the key can be read without a `reportTypedDictNotRequiredAccess` guard;
     # the server always sends it.
@@ -332,7 +332,7 @@ class ItemPersonalTyped(NotePersonalPartTyped, total=False):
 
 
 class BlobPersonalTyped(NotePersonalPartTyped, total=False):
-    """An attachment — image, drawing or audio. Hangs off a note by `parentId`."""
+    """An image, drawing or audio attachment. Hangs off a note by `parentId`."""
 
     type: Required[Literal[KeepTypeEnum.blob]]
     blob: dict[str, Any]

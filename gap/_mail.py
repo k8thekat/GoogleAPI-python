@@ -64,7 +64,7 @@ class MailMessageBody:
         for key, value in kwargs.items():
             if key == "data":
                 # Senders are not obliged to give us valid UTF-8, and this runs during
-                # `MailMessage(**payload)` construction — so an un-replaced byte takes down
+                # `MailMessage(**payload)` construction, so an un-replaced byte takes down
                 # the whole response, not just this part. `_raw["data"]` keeps the original
                 # base64 for anyone who needs the bytes back.
                 self.data = base64.urlsafe_b64decode(value).decode(errors="replace")
@@ -131,16 +131,16 @@ class MailMessagePart:
 class MailMessage(EmailMessage):
     """A Mail message, doubling as the builder for one you are about to send.
 
-    Subclasses :class:`EmailMessage` so we get MIME assembly for free — that is what
+    Subclasses :class:`EmailMessage` so we get MIME assembly for free, which is what
     :meth:`to_email` and :meth:`to_base64` lean on.
 
     https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages
 
     Parameters
     -----------
-    draft_id: :class:`str`, optional
+    draft_id : :class:`str`, optional
         The ID of the Draft this message belongs to, by default "".
-    **kwargs: :class:`Any`
+    **kwargs : :class:`Any`
         The JSON response for one message.
 
     """
@@ -184,13 +184,13 @@ class MailMessage(EmailMessage):
 
         Parameters
         -----------
-        to_email: :class:`str` | list[:class:`str`]
+        to_email : :class:`str` | list[:class:`str`]
             The recipient address(es).
-        from_email: :class:`str` | list[:class:`str`]
+        from_email : :class:`str` | list[:class:`str`]
             The sender address(es).
-        subject: :class:`str`, optional
+        subject : :class:`str`, optional
             The subject line, by default " ".
-        body: :class:`str`, optional
+        body : :class:`str`, optional
             The plain text body, by default " ".
 
         Returns
@@ -199,7 +199,7 @@ class MailMessage(EmailMessage):
             Itself, so you can chain straight into :meth:`prepared`.
 
         """
-        # Reset the EmailMessage — this wipes any headers/content already set.
+        # Reset the EmailMessage, this wipes any headers/content already set.
         super().__init__()
         self.set_content(body)
         self["To"] = to_email
@@ -227,7 +227,7 @@ class MailMessage(EmailMessage):
 
         Parameters
         -----------
-        body: :class:`str`
+        body : :class:`str`
             The text to append to the existing body.
 
         Returns
@@ -276,7 +276,7 @@ class MailDraft:
 
     Parameters
     -----------
-    **kwargs: :class:`Any`
+    **kwargs : :class:`Any`
         The JSON response for one Draft.
 
     """
@@ -286,7 +286,7 @@ class MailDraft:
 
     def __init__(self, **kwargs: Any) -> None:
         self._raw: dict[str, Any] = kwargs
-        # Pull `id` first — `message` needs it, and dict ordering is not a contract.
+        # Pull `id` first, `message` needs it and dict ordering is not a contract.
         self.id = kwargs.get("id", "")
         self.message = MailMessage(draft_id=self.id, **kwargs.get("message", {}))
         for key, value in kwargs.items():
@@ -323,7 +323,7 @@ class MailDraftList:
 class MailMessageList:
     """The response of a `messages().list()` call.
 
-    Gmail returns `id`/`threadId` stubs here, never the message itself — every other
+    Gmail returns `id`/`threadId` stubs here, never the message itself. Every other
     attribute of these :class:`MailMessage` objects is absent. Feed each `id` to
     :meth:`MailService.get_message` to fetch one in full.
 
@@ -357,7 +357,7 @@ class MailUserLabel:
 
     Parameters
     -----------
-    **kwargs: :class:`Any`
+    **kwargs : :class:`Any`
         The JSON response for one label.
 
     """

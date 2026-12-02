@@ -19,9 +19,9 @@ Software Foundation, 51 Franklin Street - Fifth Floor, Boston, MA
 
 """
 
-# * Keep data models — Workspace AND consumer.
+# * Keep data models, Workspace AND consumer.
 #   Workspace models speak `keep.googleapis.com` via `KeepService`.
-#   Consumer models speak `notes/v1/changes` via `KeepServicePersonal` — different API entirely.
+#   Consumer models speak `notes/v1/changes` via `KeepServicePersonal`, a different API entirely.
 
 from __future__ import annotations
 
@@ -64,11 +64,11 @@ class KeepNoteDraft:
 
     Parameters
     -----------
-    title: :class:`str`
+    title : :class:`str`
         The note title.
-    text: :class:`str` | None, optional
+    text : :class:`str` | None, optional
         Plain text body for the note. Mutually exclusive with `list_items`, by default None.
-    list_items: list[tuple[:class:`str`, :class:`bool`]] | None, optional
+    list_items : list[tuple[:class:`str`, :class:`bool`]] | None, optional
         Checklist items as `(text, checked)` tuples. Mutually exclusive with `text`, by default None.
 
     Raises
@@ -122,7 +122,7 @@ class KeepNote:
 
     Parameters
     -----------
-    **kwargs: :class:`Any`
+    **kwargs : :class:`Any`
         The JSON response for one note.
 
     """
@@ -144,7 +144,7 @@ class KeepNote:
 
     @property
     def id(self) -> str:
-        """The bare note ID — the segment after `notes/` in :attr:`name`."""
+        """The bare note ID, the segment after `notes/` in :attr:`name`."""
         return self.name.rsplit("/", maxsplit=1)[-1]
 
     @property
@@ -166,7 +166,7 @@ class KeepNoteList:
 
     Parameters
     -----------
-    **kwargs: :class:`Any`
+    **kwargs : :class:`Any`
         The JSON response of a `notes().list()` call.
 
     """
@@ -189,24 +189,24 @@ class KeepNoteList:
         return f"Notes: {len(self.notes)} | Next Page Token: {self.next_page_token}"
 
 
-# * Consumer Keep models — belong to `KeepServicePersonal`, NOT `KeepService`.
+# * Consumer Keep models, they belong to `KeepServicePersonal`, NOT `KeepService`.
 #   Wire sends a flat array related by `parentId`; checklists and entries arrive as siblings.
 # ! Internal wire fields are underscored: `_kind`, `_parent_id`, `_sort_value`, etc.
 
 # ! The wire's "this never happened" timestamp. `trashed` and `deleted` are set to this
-#   when false — read as a comparison, not a null check.
+#   when false. Read them as a comparison, a null check never matches.
 KEEP_EPOCH: str = "1970-01-01T00:00:00.000Z"
 
 _KeepChildT = TypeVar("_KeepChildT", bound="KeepBasePersonal")
 
 
 class _KeepPartMeta(type):
-    """Makes construction an identity map — a known id never re-enters `__init__`.
+    """Makes construction an identity map, a known id never re-enters `__init__`.
 
     This has to live on the metaclass rather than in `__new__`. `type.__call__` runs
     `__init__` on whatever `__new__` returns whenever it is an instance of the class, and
     for a dataclass the generated `__init__` reassigns *every* field before
-    `__post_init__` can object — so returning a cached instance from `__new__` silently
+    `__post_init__` can object, so returning a cached instance from `__new__` silently
     blanks it. Intercepting `__call__` is the only point at which `__init__` can be
     skipped entirely.
     """
@@ -222,7 +222,7 @@ class _KeepPartMeta(type):
         """
         service: Any = kwargs.get("_service")
         if service is None:
-            raise TypeError(f"{cls.__name__} is not constructed directly — use the service.")
+            raise TypeError(f"{cls.__name__} is not constructed directly, use the service.")
 
         existing: Any = service.get_part(part_id=kwargs["id"])
         if existing is not None:
@@ -238,18 +238,18 @@ def keep_now() -> str:
 class KeepItemsPersonal(MutableSequence[_KeepChildT]):
     """The owning collection for a Keep object's children.
 
-    Uses :class:`MutableSequence` instead of subclassing `list` — this guarantees
+    Uses :class:`MutableSequence` instead of subclassing `list`. This guarantees
     every write path (insert, set, delete) validates and registers with the service.
 
     Parameters
     -----------
-    owner: :class:`KeepBasePersonal`
+    owner : :class:`KeepBasePersonal`
         The object these children hang from.
-    expects: type[:class:`KeepBasePersonal`]
-        The only type this collection will accept.
-    on_attach: Callable[[:class:`KeepBasePersonal`], None]
+    expects : type[:class:`_KeepChildT`]
+        The only type this collection will accept, a :class:`KeepBasePersonal` subclass.
+    on_attach : Callable[[:class:`_KeepChildT`], None]
         Invoked as a child enters. Registers it with the service.
-    on_detach: Callable[[:class:`KeepBasePersonal`], None]
+    on_detach : Callable[[:class:`_KeepChildT`], None]
         Invoked as a child leaves. Deregisters it.
 
     """
@@ -268,7 +268,7 @@ class KeepItemsPersonal(MutableSequence[_KeepChildT]):
         self._children: list[_KeepChildT] = []
 
     def insert(self, index: int, value: _KeepChildT) -> None:
-        """The single entry point for every attachment — `append` and `extend` land here."""
+        """The single entry point for every attachment, `append` and `extend` land here."""
         self._validate(value=value)
         self._children.insert(index, value)
         self._wire_parentage(value=value)
@@ -286,7 +286,7 @@ class KeepItemsPersonal(MutableSequence[_KeepChildT]):
     def __delitem__(self, index: Any) -> None:
         """Remove an entry and mark it deleted on the wire.
 
-        The server must be told — otherwise the entry returns on the next sync.
+        The server must be told, otherwise the entry returns on the next sync.
         """
         outgoing: _KeepChildT = self._children[index]
         del self._children[index]
@@ -296,7 +296,7 @@ class KeepItemsPersonal(MutableSequence[_KeepChildT]):
     def _wire_parentage(self, value: _KeepChildT) -> None:
         """Point a child's wire id keys at this collection's owner.
 
-        Sub entries use `superListItemId` for nesting — `parentId` always points at the checklist.
+        Sub entries use `superListItemId` for nesting, `parentId` always points at the checklist.
         """
         if self._expects is KeepSubItemPersonal:
             object.__setattr__(value, "_parent_id", self._owner._parent_id)  # pyright: ignore[reportPrivateUsage]
@@ -327,7 +327,7 @@ class KeepItemsPersonal(MutableSequence[_KeepChildT]):
 
         Parameters
         -----------
-        value: :class:`KeepBasePersonal`
+        value : :class:`_KeepChildT`
             The child being attached.
 
         Raises
@@ -348,7 +348,7 @@ class KeepItemsPersonal(MutableSequence[_KeepChildT]):
 class KeepBasePersonal(metaclass=_KeepPartMeta):
     """What every consumer Keep object has, whatever its :class:`KeepTypeEnum`.
 
-    Not constructed directly — :class:`_KeepPartMeta` refuses it without a service, and
+    Not constructed directly. :class:`_KeepPartMeta` refuses it without a service, and
     returns the already registered part when the id is known.
 
     Parameters
@@ -358,7 +358,7 @@ class KeepBasePersonal(metaclass=_KeepPartMeta):
     type: :class:`KeepTypeEnum`
         Which kind of part this is.
     _service: :class:`KeepServicePersonal`
-        The service this part belongs to. Required — it is how the part registers itself
+        The service this part belongs to. Required, it is how the part registers itself
         and how it queues its own edits.
     _parent_id: :class:`str`
         The owning part's id, or "root" for a top level note.
@@ -375,7 +375,7 @@ class KeepBasePersonal(metaclass=_KeepPartMeta):
     id: str
     type: KeepTypeEnum
     _service: KeepServicePersonal = field(repr=False, compare=False)
-    # * Nullable — a detached part has no parent until re-attached.
+    # * Nullable, a detached part has no parent until re-attached.
     _parent_id: Union[str, None] = field(repr=False)
     text: str = ""
     timestamps: dict[str, str] = field(default_factory=dict)
@@ -390,7 +390,7 @@ class KeepBasePersonal(metaclass=_KeepPartMeta):
 
     def __post_init__(self) -> None:
         """Register with the service, then start tracking edits."""
-        # ! `_registered` set last — prevents the generated `__init__` assignments from
+        # ! `_registered` set last, it prevents the generated `__init__` assignments from
         #   being mistaken for user edits and queued.
         self._service.register_part(part=self)
         self._registered = True
@@ -401,15 +401,15 @@ class KeepBasePersonal(metaclass=_KeepPartMeta):
 
         Parameters
         -----------
-        raw: :class:`NotePersonalPartsTyped`
+        raw : :class:`NotePersonalPartsTyped`
             One entry of the `nodes` array.
-        service: :class:`KeepServicePersonal`
+        service : :class:`KeepServicePersonal`
             The owning service. Children are found through its pending payload.
 
         Returns
         --------
         :class:`KeepBasePersonal` | None
-            The part, or None for an attachment — we do not model blobs.
+            The part, or None for an attachment, we do not model blobs.
 
         """
         part_type: KeepTypeEnum = KeepTypeEnum(raw["type"])
@@ -470,11 +470,11 @@ class KeepBasePersonal(metaclass=_KeepPartMeta):
     def update(self, raw: NotePersonalPartsTyped) -> None:
         """Refresh this part's attributes from a server payload.
 
-        Uses `object.__setattr__` — server changes are not local edits.
+        Uses `object.__setattr__`, server changes are not local edits.
 
         Parameters
         -----------
-        raw: :class:`NotePersonalPartsTyped`
+        raw : :class:`NotePersonalPartsTyped`
             One entry of the `nodes` array.
 
         """
@@ -489,7 +489,7 @@ class KeepBasePersonal(metaclass=_KeepPartMeta):
 
     @property
     def raw(self) -> dict[str, Any]:
-        """The payload this part was last built from. Read only — returns a copy."""
+        """The payload this part was last built from. Read only, returns a copy."""
         return dict(self._raw)
 
     @property
@@ -503,7 +503,7 @@ class KeepBasePersonal(metaclass=_KeepPartMeta):
         return self.timestamps.get("deleted", KEEP_EPOCH) > KEEP_EPOCH
 
     def trash(self) -> None:
-        """Send to the bin — recoverable, and what the Keep app's Delete button does."""
+        """Send to the bin. Recoverable, and what the Keep app's Delete button does."""
         self._touch(key="trashed", value=keep_now())
 
     def untrash(self) -> None:
@@ -542,15 +542,17 @@ class KeepBasePersonal(metaclass=_KeepPartMeta):
 
         """
         payload: dict[str, Any] = dict(self._raw)
-        payload.update({
-            "id": self.id,
-            "kind": self._kind,
-            "type": self.type.value,
-            "parentId": self._parent_id,
-            "text": self.text,
-            "timestamps": self.timestamps,
-        })
-        # ! Omit rather than null — absence is how the server recognises an insert.
+        payload.update(
+            {
+                "id": self.id,
+                "kind": self._kind,
+                "type": self.type.value,
+                "parentId": self._parent_id,
+                "text": self.text,
+                "timestamps": self.timestamps,
+            }
+        )
+        # ! Omit the key. Absence is how the server recognises an insert.
         optional: tuple[tuple[str, Union[str, None]], ...] = (
             ("sortValue", self._sort_value),
             ("baseVersion", self._base_version),
@@ -561,7 +563,7 @@ class KeepBasePersonal(metaclass=_KeepPartMeta):
 
 @dataclass(kw_only=True)
 class KeepNotePersonal(KeepBasePersonal):
-    """A top level Keep note — an entry whose `parentId` is "root".
+    """A top level Keep note, an entry whose `parentId` is "root".
 
     Parameters
     -----------
@@ -575,7 +577,7 @@ class KeepNotePersonal(KeepBasePersonal):
         Whether the note is archived out of the main view, by default False.
     label_ids: list[dict[:class:`str`, :class:`str`]], optional
         The attached labels as `{"labelId": ..., "deleted": ...}` pairs.
-        Removed labels keep a `deleted` timestamp tombstone — never rebuild this wholesale.
+        Removed labels keep a `deleted` timestamp tombstone, never rebuild this wholesale.
 
     """
 
@@ -588,7 +590,7 @@ class KeepNotePersonal(KeepBasePersonal):
     def update(self, raw: NotePersonalPartsTyped) -> None:
         """Refresh the note fields as well as the shared ones."""
         super().update(raw=raw)
-        # * Cast to plain dict — pyright refuses dynamic subscript against the TypedDict union.
+        # * Cast to plain dict, pyright refuses dynamic subscript against the TypedDict union.
         data: dict[str, Any] = dict(raw)
         for attribute, wire_key in (("title", "title"), ("color", "color"), ("pinned", "isPinned"), ("archived", "isArchived")):
             if wire_key in data:
@@ -606,13 +608,15 @@ class KeepNotePersonal(KeepBasePersonal):
 
         """
         payload: dict[str, Any] = super().to_dict()
-        payload.update({
-            "title": self.title,
-            "color": self.color,
-            "isPinned": self.pinned,
-            "isArchived": self.archived,
-            "labelIds": self.label_ids,
-        })
+        payload.update(
+            {
+                "title": self.title,
+                "color": self.color,
+                "isPinned": self.pinned,
+                "isArchived": self.archived,
+                "labelIds": self.label_ids,
+            }
+        )
         return payload
 
 
@@ -639,8 +643,8 @@ class KeepItemPersonal(KeepBasePersonal):
     def __post_init__(self) -> None:
         """Register, wire the nested collection, then build anything nested under us.
 
-        A nested entry's `parentId` is the *checklist*, not this item — `superListItemId`
-        is the only thing that expresses the nesting.
+        A nested entry's `parentId` is the *checklist*. `superListItemId` is the only key
+        that expresses the nesting.
         """
         super().__post_init__()
         self.sub_items = self._new_collection(expects=KeepSubItemPersonal)
@@ -685,7 +689,7 @@ class KeepItemPersonal(KeepBasePersonal):
         """
         payload: dict[str, Any] = super().to_dict()
         payload["checked"] = self.checked
-        # `superListItemId` is absent rather than null on a top level entry — its presence
+        # A top level entry has no `superListItemId` key at all, its presence
         # is what marks this as nested.
         optional: tuple[tuple[str, Union[str, None]], ...] = (
             ("parentServerId", self._parent_server_id),
@@ -699,7 +703,7 @@ class KeepItemPersonal(KeepBasePersonal):
 class KeepSubItemPersonal(KeepItemPersonal):
     """An entry nested beneath a :class:`KeepItemPersonal`.
 
-    Identical to its parent type on the wire — the only difference is that
+    Identical to its parent type on the wire, the only difference is that
     `superListItemId` is populated. It is its own class so the nesting is visible in the
     type rather than implied by a field being non-None.
     """
@@ -707,7 +711,7 @@ class KeepSubItemPersonal(KeepItemPersonal):
 
 @dataclass(kw_only=True)
 class KeepChecklistPersonal(KeepNotePersonal):
-    """A top level note that owns entries — a `LIST` on the wire.
+    """A top level note that owns entries, a `LIST` on the wire.
 
     A checklist is a note that owns items, so this extends :class:`KeepNotePersonal`
     rather than sitting beside it.
@@ -726,7 +730,7 @@ class KeepChecklistPersonal(KeepNotePersonal):
         """Refresh this checklist, then cascade into every entry the payload carries.
 
         The parent already has its children, so an incoming change only has to find the
-        root — each entry it owns is updated in place, and anything new is appended
+        root. Each entry it owns is updated in place, and anything new is appended
         through the collection so it registers on the way in.
         """
         super().update(raw=raw)
@@ -742,7 +746,7 @@ class KeepChecklistPersonal(KeepNotePersonal):
     def __post_init__(self) -> None:
         """Register, wire the entry collection, then build the entries that belong to us.
 
-        Children are found by id in the service's pending payload — `parentId` says which
+        Children are found by id in the service's pending payload. `parentId` says which
         checklist an entry belongs to, and that is all the wire needs to tell us. Appending
         goes through :class:`KeepItemsPersonal`, so registration and validation happen on
         the way in with nothing extra to remember.
@@ -756,7 +760,7 @@ class KeepChecklistPersonal(KeepNotePersonal):
 
 
 #: Any one of the four consumer Keep parts, for callers that want to narrow on the
-#: concrete type. The service's own plumbing is typed against `KeepBasePersonal` — a
+#: concrete type. The service's own plumbing is typed against `KeepBasePersonal`, a
 #: union cannot accept `Self` from inside the base class, which is where registration
 #: happens.
 NotesPartTypes = Union[KeepNotePersonal, KeepChecklistPersonal, KeepItemPersonal, KeepSubItemPersonal]

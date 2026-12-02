@@ -51,7 +51,7 @@ class CalendarList:
 
     Parameters
     -----------
-    **kwargs: :class:`Any`
+    **kwargs : :class:`Any`
         The JSON response for one calendarList entry.
 
     """
@@ -84,7 +84,7 @@ class CalendarListEntry:
 
     Parameters
     -----------
-    **kwargs: :class:`Any`
+    **kwargs : :class:`Any`
         The JSON response of a `calendarList().list()` call.
 
     Attributes
@@ -126,15 +126,15 @@ class Events:
 
     Parameters
     -----------
-    calendar_id: :class:`str`
+    calendar_id : :class:`str`
         The ID of the Calendar this Event belongs to. Tracked locally because the
         API does not echo it back on the Event body.
-    **kwargs: :class:`Any`
+    **kwargs : :class:`Any`
         The JSON response for one Event.
 
     """
 
-    # ! Attributes tracked locally — must NOT be sent back to the API.
+    # ! Attributes tracked locally, must NOT be sent back to the API.
     _LOCAL_ATTRS: ClassVar[set[str]] = {"_raw", "calendar_id"}
 
     kind: str
@@ -200,9 +200,9 @@ class Events:
     def to_dict(self) -> dict[str, Any]:
         """Build the API request body for this Event.
 
-        Strips our locally tracked attributes (`_raw`, `calendar_id`) — the API
-        rejects or ignores unknown fields and we should not be sending them — and
-        puts the field names back into Google's camelCase.
+        Strips our locally tracked attributes (`_raw`, `calendar_id`) and puts the field
+        names back into Google's camelCase. The API rejects or ignores unknown fields,
+        and we should not be sending them.
 
         Returns
         --------
@@ -220,9 +220,9 @@ class EventsList:
 
     Parameters
     -----------
-    calendar_id: :class:`str`
+    calendar_id : :class:`str`
         The ID of the Calendar these Events belong to.
-    **kwargs: :class:`Any`
+    **kwargs : :class:`Any`
         The JSON response of the list call.
 
     Attributes
@@ -273,9 +273,9 @@ class EventsDraft:
 
     Parameters
     -----------
-    calendar_id: :class:`str`
+    calendar_id : :class:`str`
         The ID of the Calendar to create the Event on.
-    data: :class:`EventsDraftTyped`
+    data : :class:`EventsDraftTyped`
         The Event fields. `start` and `end` are required and are validated on build.
 
     Notes
@@ -301,7 +301,7 @@ class EventsDraft:
 
     """
 
-    # ! `calendar_id` is ours, not the API's — keep it out of the request body.
+    # ! `calendar_id` is our own attribute. Keep it out of the request body.
     _LOCAL_ATTRS: ClassVar[set[str]] = {"calendar_id"}
 
     calendar_id: str
@@ -325,7 +325,7 @@ class EventsDraft:
 
         for key, value in data.items():
             # `EventsDraftTyped` is the API's own camelCase shape, but a snake_case key
-            # passes through this unchanged — so either spelling works at the call site.
+            # passes through this unchanged, so either spelling works at the call site.
             attribute: str = to_snake_case(key)
             if attribute in {"start", "end"} and isinstance(value, dict):
                 self.validate_keys(attribute=attribute, data=value)
@@ -352,9 +352,9 @@ class EventsDraft:
 
         Parameters
         -----------
-        attribute: :class:`str`
+        attribute : :class:`str`
             The attribute being validated; used for the error message.
-        data: :class:`EventTimeTyped` | :class:`dict`
+        data : Union[:class:`EventTimeTyped`, dict[:class:`str`, :class:`Any`]]
             The datastructure to validate.
 
         Raises
@@ -379,6 +379,6 @@ class EventsDraft:
         if has_date is None and has_datetime is None:
             raise ValueError(f"You must have the key value `date` or `dateTime` inside your {attribute}.")
 
-        # Both is contradictory — an all-day date and a specific time.
+        # Both is contradictory, an all-day date and a specific time.
         if has_date is not None and has_datetime is not None:
             raise ValueError(f"You cannot have both `date` and `dateTime` keys inside your {attribute}.")
