@@ -1,5 +1,10 @@
 # CLAUDE.md
 
+See `~/gitHub/CLAUDE.md` for the global rules: TODO.md, CHANGELOG.md, the commit format and staging, release
+notes, version control and finishing work. This file holds what is true of this repo, and wins where the two
+differ.
+Read `~/gitHub/CODING_STYLE.md` before writing Python here.
+
 Guidance for Claude Code when working in the GoogleAPI-Python (`gap`) repository.
 
 ## Purpose
@@ -62,7 +67,7 @@ blocking. Callers who need async should wrap calls in `asyncio.to_thread`.
 
 Always use NumPy-style docstrings as defined by `gap/numpy_templates/numpy_overwrite.mustache`.
 
-- Parameters use `name: :class:`Type`` on one line, description indented below.
+- Parameters use `name : :class:`Type`` on one line, with a space before the colon, description indented below.
 - Optional/keyword params append `, optional` and include `by default {{value}}`.
 - Return type uses `:class:`Type`` followed by an indented description.
 - Underline lengths follow the template (one character longer than the heading).
