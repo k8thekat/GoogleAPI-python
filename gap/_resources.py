@@ -21,6 +21,8 @@ Software Foundation, 51 Franklin Street - Fifth Floor, Boston, MA
 
 # * Typing shims for `googleapiclient.discovery.Resource`.
 #   Never instantiated by us; `build()` hands back real Resource objects at runtime.
+# ! A method here keeps Google's own name, camelCase included. The real Resource has `calendarList()` and
+#   `getProfile()`, so a snake_case name passes pyright and then raises an AttributeError when it is called.
 
 from __future__ import annotations
 
@@ -89,7 +91,7 @@ class CalendarResource(Resource):
         """The Events collection."""
         return super().events()  # type: ignore[misc]
 
-    def calendar_list(self) -> CalendarListResource:
+    def calendarList(self) -> CalendarListResource:
         """The CalendarList collection."""
         return super().calendarList()  # type: ignore[misc]
 
@@ -159,7 +161,7 @@ class MailUsersResource(Resource):
     https://developers.google.com/workspace/gmail/api/reference/rest/v1/users
     """
 
-    def get_profile(self, **kwargs: Any) -> HttpRequest:
+    def getProfile(self, **kwargs: Any) -> HttpRequest:
         """The profile of this user."""
         return super().getProfile(**kwargs)  # type: ignore[misc]
 

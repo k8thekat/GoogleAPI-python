@@ -632,7 +632,7 @@ class CalendarService(GoogleService):
         calendars: list[CalendarList] = []
         page_token: Union[str, None] = None
         while True:
-            page = CalendarListEntry(**self.service.calendar_list().list(pageToken=page_token).execute())
+            page = CalendarListEntry(**self.service.calendarList().list(pageToken=page_token).execute())
             if len(page.events) == 0:
                 LOGGER.info("<%s.get_calendars> | Unable to find any Calendars in our CalendarList.", type(self).__name__)
             calendars.extend(page.events)
@@ -774,7 +774,7 @@ class MailService(GoogleService):
             The account profile.
 
         """
-        request: HttpRequest = self.service.users().get_profile(userId=user_id)
+        request: HttpRequest = self.service.users().getProfile(userId=user_id)
         return MailUserProfile(**request.execute())
 
     def get_labels(self, user_id: str = "me") -> list[MailUserLabel]:
