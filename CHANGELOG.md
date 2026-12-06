@@ -1,3 +1,47 @@
+# Version - 5.2.0 - [a4014d3](https://github.com/k8thekat/GoogleAPI-python/commit/a4014d3)
+## Release notes
+- `KeepBasePersonal.sort_value` reads and sets a part's position. A new value is sent on the next `KeepServicePersonal.sync()`.
+- `KeepChecklistPersonal.add_item()` adds an entry to a checklist, nested under `parent` when one is given. Without a `sort_value` the entry goes to the bottom, or last under `parent`.
+- Setting `KeepNotePersonal.label_ids` is now sent on the next `sync()`.
+- `KeepServicePersonal.create_checklist()` creates an empty checklist with a title.
+- `KeepServicePersonal.get_notes()` lists the notes and checklists the service holds after a `sync()`.
+- `KeepServicePersonal.find_note()` returns the first match for a title, ignoring the whitespace around it.
+
+## Keep checklist writes
+- *Claude AI-Assisted*
+- Bumped the version to `5.2.0`.
+
+### gap/_keep.py
+- Added a public `sort_value` to `KeepBasePersonal`.
+	- Tracked `_sort_value`, a change to it was never sent before.
+- Added `KeepChecklistPersonal.add_item()`.
+- Added `KEEP_NODE_SETTINGS` for the parts we create.
+- Fixed `label_ids` edits never being sent.
+	- It was missing from the tracked fields.
+
+### gap/services.py
+- Added `KeepServicePersonal.create_checklist()`.
+- Added `KeepServicePersonal.get_notes()` and `find_note()`.
+
+### gap/_types.py
+- Added the Keep fields a live dump showed, eg. `moved` and `superListItemServerId`.
+
+### README.md
+- Fixed the consumer Keep example, `keep.notes` doesn't exist.
+- Added checklist and master token examples.
+
+### ISSUES.md
+- Updated the wire shape and auth notes after the live run.
+
+### gap/__init__.py
+- Bumped `__version__` and `version_info` to 5.2.0.
+
+### TODO.md
+- Updated the consumer Keep items after the first live run.
+- Removed the `gpsoauth` floor item, 2.0.0 worked live.
+- Removed a finished `build.bash` item.
+- Updated the wire shapes item after checking them against a live dump.
+
 # Version - 5.1.1 - [5505415](https://github.com/k8thekat/GoogleAPI-python/commit/5505415)
 ## Release notes
 - `CalendarService.get_calendar_list()` and `MailService.get_profile()` work again. In 5.1.0 each raised an `AttributeError`.
