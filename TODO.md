@@ -37,9 +37,9 @@ what is still open.
 
 ## Google Keep - consumer (`KeepServicePersonal`)
 
-- ⚠️ **Never run against a live account.** Everything is verified against canned payloads; `exchange_token()` and `_refresh_access_token()` have never made a real request. This is the one thing blocking a move off `development`.
-- ⚠️ The wire shapes are reconstructed rather than observed. Run `dump_state()` straight after the first cold sync and diff it against `_types.py`. See `ISSUES.md`.
-- 🗨 `gpsoauth>=2.0.0` is the current release, not a tested floor. Pin to whatever version the first live run actually works against.
+- ⭐ **Run against a live account** on 2026-12-06 (5.2.0): sync, `find_note()`, `create_checklist()`, `add_item()` with a nested entry, `sort_value`, `checked`, deleting an entry, `trash()` and `untrash()`, each read back from a new session.
+- ⚠️ `trash()` was ignored once on the first try: Keep took the edit but kept `trashed` at the epoch. Five later tries worked, with microsecond and millisecond timestamps alike, so the cause is unknown. A read straight after a write also showed the old state once.
+- 🗨 `_types.py` was checked against a live dump on 2026-12-06. Keep never returned `baseVersion`, and `labelIds`, `collaborators` and `shareRequests` weren't seen on that account. Check them against an account that uses labels and sharing.
 - 🗨 `KEEP_CLIENT_SIG` is redundant for `exchange_token()`, gpsoauth already defaults `client_sig` to the same Keep signature. Still needed for `perform_oauth()`, so it stays, but the duplication is worth a comment or a single source.
 - 🗨 `_update_orphans()` is the one build path that is not parent driven; it exists for a delta carrying a lone entry whose owner is already held. Worth folding into the cascade if a neater shape presents itself.
 - 🗨 Blob parts are parsed and discarded. Modelling them needs `getMediaLink`-style URL resolution, which is a separate piece of protocol.
@@ -49,6 +49,5 @@ what is still open.
 ## Project
 
 - 🗨 No test suite. `unit_test.py` in AMPAPI_Python is the pattern to copy; the OAuth flow needs mocking out, and the consumer Keep side is already exercised by canned payloads that want turning into real tests.
-- ⭐ **DONE** `build.bash` now uses `uv build` instead of `python -m build` (which was shadowed by the repo's `build/` directory).
 - 🗨 `docs/` + readthedocs are set up in AMPAPI_Python; GAP has neither.
 - 🗨 `protobuf` moved 6.30.2 → 7.35.1 with the floors bump. Verified only to the extent that the package imports and the models work; no live API call has gone through it.

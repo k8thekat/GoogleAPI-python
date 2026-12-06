@@ -29,6 +29,8 @@ import logging
 from collections.abc import Callable, MutableSequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from random import choices
+from string import ascii_lowercase, digits
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, Union
 
 from ._enums import KeepTypeEnum
@@ -196,6 +198,14 @@ class KeepNoteList:
 # ! The wire's "this never happened" timestamp. `trashed` and `deleted` are set to this
 #   when false. Read them as a comparison, a null check never matches.
 KEEP_EPOCH: str = "1970-01-01T00:00:00.000Z"
+
+# * The list settings every part we create carries, the same keys Keep sends back on its own parts.
+#   New entries go to the bottom, and checked entries fold away below the rest.
+KEEP_NODE_SETTINGS: dict[str, str] = {
+    "newListItemPlacement": "BOTTOM",
+    "checkedListItemsPolicy": "GRAVEYARD",
+    "graveyardState": "COLLAPSED",
+}
 
 _KeepChildT = TypeVar("_KeepChildT", bound="KeepBasePersonal")
 
@@ -370,7 +380,7 @@ class KeepBasePersonal(metaclass=_KeepPartMeta):
     """
 
     # ! Any field that reaches the wire must be in this set, or edits to it won't be sent.
-    _TRACKED: ClassVar[frozenset[str]] = frozenset({"text", "title", "color", "pinned", "archived", "checked"})
+    _TRACKED: ClassVar[frozenset[str]] = frozenset({"text", "title", "color", "pinned", "archived", "checked", "label_ids", "_sort_value"})
 
     id: str
     type: KeepTypeEnum
@@ -491,6 +501,22 @@ class KeepBasePersonal(metaclass=_KeepPartMeta):
     def raw(self) -> dict[str, Any]:
         """The payload this part was last built from. Read only, returns a copy."""
         return dict(self._raw)
+
+    @property
+    def sort_value(self) -> int:
+        """The position of this note among the notes, or of this entry in its checklist.
+
+        A higher value shows higher in the list. A part Keep sent without a value reads 0.
+        A new value is sent on the next :meth:`KeepServicePersonal.sync`.
+        """
+        if self._sort_value is None:
+            return 0
+        return int(self._sort_value)
+
+    @sort_value.setter
+    def sort_value(self, value: int) -> None:
+        # The wire carries it as an integer string, eg. "1048576".
+        self._sort_value = str(value)
 
     @property
     def trashed(self) -> bool:
@@ -757,6 +783,91 @@ class KeepChecklistPersonal(KeepNotePersonal):
             child: Union[KeepBasePersonal, None] = KeepBasePersonal.from_raw(raw=raw, service=self._service)
             if isinstance(child, KeepItemPersonal):
                 self.items.append(child)
+
+    def add_item(
+        self,
+        text: str,
+        *,
+        sort_value: Union[int, None] = None,
+        checked: bool = False,
+        parent: Union[KeepItemPersonal, None] = None,
+    ) -> KeepItemPersonal:
+        """Add an entry to this checklist, queued for the next :meth:`KeepServicePersonal.sync`.
+
+        Parameters
+        -----------
+        text : :class:`str`
+            The text of the new entry.
+        sort_value : :class:`int` | None, optional
+            The position of the new entry, see :attr:`KeepBasePersonal.sort_value`, by default None.
+            - None puts the new entry at the bottom of the checklist, or last under `parent`.
+            - Nested and top level entries share one ordering.
+            - A nested entry shows under `parent` when its value falls between `parent` and the next top level entry.
+        checked : :class:`bool`, optional
+            If the new entry starts checked or not, by default False.
+        parent : :class:`KeepItemPersonal` | None, optional
+            The top level entry of this checklist that the new entry is nested under, by default None.
+            - A :class:`KeepSubItemPersonal` can't be a `parent`, as Keep nests one level deep.
+
+        Returns
+        --------
+        :class:`KeepItemPersonal`
+            The new entry, a :class:`KeepSubItemPersonal` when `parent` is given.
+
+        Raises
+        -------
+        :exc:`ValueError`
+            If `parent` isn't a top level entry of this checklist, eg. a :class:`KeepSubItemPersonal`.
+        :exc:`ValueError`
+            If `sort_value` is None and no whole number is left between `parent`'s last nested entry and the next top level entry.
+
+        """
+        # Compared by identity, two entries with the same fields are still two entries.
+        if parent is not None and not any(item is parent for item in self.items):
+            raise ValueError(f"{parent.id} is not a top level entry of {self.id}.")
+
+        if sort_value is None:
+            # Keep spaces entries 1048576 apart, so a new entry goes one step below the lowest, as Keep's own app adds one.
+            step: int = 1048576
+            if parent is None:
+                values: list[int] = [part.sort_value for item in self.items for part in (item, *item.sub_items)]
+                sort_value = min(values, default=0) - step
+            else:
+                # Last under `parent` is between its lowest nested entry and the next top level entry below it.
+                lowest: int = min([parent.sort_value, *(sub_item.sort_value for sub_item in parent.sub_items)])
+                below: list[int] = [item.sort_value for item in self.items if item.sort_value < lowest]
+                if not below:
+                    sort_value = lowest - step
+                elif lowest - max(below) < 2:
+                    raise ValueError(f"No room for a new entry under {parent.id}, pass a sort_value.")
+                else:
+                    sort_value = (lowest + max(below)) // 2
+
+        # * Ids copy the shape Keep's own app gives an entry, `cbx.` and 12 random base 36 characters.
+        #   The server already accepts ids of this shape from Keep's own clients.
+        item_id: str = "cbx." + "".join(choices(ascii_lowercase + digits, k=12))  # noqa: S311
+        stamped: str = keep_now()
+        item_type: type[KeepItemPersonal] = KeepItemPersonal if parent is None else KeepSubItemPersonal
+        item: KeepItemPersonal = item_type(
+            id=item_id,
+            type=KeepTypeEnum.item,
+            _service=self._service,
+            _parent_id=self.id,
+            text=text,
+            timestamps={"kind": "notes#timestamps", "created": stamped, "updated": stamped, "userEdited": stamped},
+            _sort_value=str(sort_value),
+            _raw={"nodeSettings": dict(KEEP_NODE_SETTINGS), "annotationsGroup": {"kind": "notes#annotationsGroup"}},
+            checked=checked,
+            # Left out of the payload until the checklist has synced once and has a `serverId`.
+            _parent_server_id=self._raw.get("serverId"),
+        )
+
+        # The collection sets the nesting keys and queues the entry.
+        if parent is None:
+            self.items.append(item)
+        elif isinstance(item, KeepSubItemPersonal):
+            parent.sub_items.append(item)
+        return item
 
 
 #: Any one of the four consumer Keep parts, for callers that want to narrow on the

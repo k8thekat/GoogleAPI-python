@@ -30,11 +30,10 @@ this file is for things we cannot fix from here, or have not yet confirmed.
     keep any of it working.
 
 .. note::
-    The wire shapes in `_types.py` are reconstructed from a known field set, not from an
-    observed response. Key names, types and enum values are read off the serialisation;
-    id formats, `serverId` and `sortValue` magnitudes are representative rather than
-    confirmed. `KeepServicePersonal.dump_state()` after a first cold sync is the intended
-    way to check them against reality.
+    The wire shapes in `_types.py` were checked against a live account's `dump_state()` in
+    5.2.0, and the writes 5.2.0 added were read back from a new session. Keep never returned
+    `baseVersion`, and `labelIds`, `collaborators` and `shareRequests` haven't been seen yet,
+    so those four are still unconfirmed.
 
 .. note::
     The `capabilities` array in the request header is a set of opaque two letter feature
@@ -70,6 +69,5 @@ this file is for things we cannot fix from here, or have not yet confirmed.
     compromised.
 
 .. note::
-    The auth path has never made a live request. `exchange_token()` and
-    `_refresh_access_token()` are the only code in the package that has not been executed,
-    even against canned data.
+    The auth path has run against a live account: `exchange_token()` minted a master token,
+    and `_refresh_access_token()` renewed an expired access token during a sync.

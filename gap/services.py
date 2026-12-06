@@ -49,7 +49,8 @@ from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
-from ._enums import MailFormatEnum
+from ._enums import KeepTypeEnum, MailFormatEnum
+from ._keep import KEEP_EPOCH, KEEP_NODE_SETTINGS
 from ._types import CalendarID
 from .modules import (
     CalendarList,
@@ -59,10 +60,12 @@ from .modules import (
     EventsDraft,
     EventsList,
     KeepBasePersonal,
+    KeepChecklistPersonal,
     KeepItemsPersonal,
     KeepNote,
     KeepNoteDraft,
     KeepNoteList,
+    KeepNotePersonal,
     KeepResource,
     KeepSubItemPersonal,
     MailDraft,
@@ -1365,6 +1368,92 @@ class KeepServicePersonal:
         }
         path.write_text(json.dumps(state, indent=2), encoding="utf-8")
         LOGGER.info("<%s.dump_state> | Wrote %s parts. | %s", type(self).__name__, len(self._parts), path)
+
+    # * Notes.
+    def create_checklist(self, title: str) -> KeepChecklistPersonal:
+        """Create an empty checklist note, queued for the next :meth:`sync`.
+
+        Entries added with :meth:`KeepChecklistPersonal.add_item` before the next :meth:`sync` are sent with the checklist.
+        Call :meth:`sync` first, otherwise the new checklist sorts near the bottom of the notes.
+
+        Parameters
+        -----------
+        title : :class:`str`
+            The title of the new checklist.
+
+        Returns
+        --------
+        :class:`KeepChecklistPersonal`
+            The new checklist, with a :attr:`~KeepBasePersonal.sort_value` above every note from the last :meth:`sync`.
+
+        """
+        # * Ids copy the shape Keep gives a note, the creation time in milliseconds and two random numbers.
+        #   The server already accepts ids of this shape from Keep's own clients.
+        created_ms: int = int(datetime.now(tz=UTC).timestamp() * 1000)
+        note_id: str = f"{created_ms}.{randrange(100000, 1000000)}.{randrange(1000000000, 10000000000)}"  # noqa: S311
+        # Keep spaces sort values 1048576 apart on a checklist, so we leave the same gap above the top note.
+        top_sort_value: int = max([note.sort_value for note in self.get_notes()], default=0)
+        stamped: str = keep_now()
+
+        checklist: KeepChecklistPersonal = KeepChecklistPersonal(
+            id=note_id,
+            type=KeepTypeEnum.checklist,
+            _service=self,
+            _parent_id=KEEP_ROOT,
+            title=title,
+            timestamps={"kind": "notes#timestamps", "created": stamped, "updated": stamped, "trashed": KEEP_EPOCH, "userEdited": stamped},
+            _sort_value=str(top_sort_value + 1048576),
+            _raw={"nodeSettings": dict(KEEP_NODE_SETTINGS), "annotationsGroup": {"kind": "notes#annotationsGroup"}},
+        )
+        self.queue_part(part=checklist)
+        return checklist
+
+    def find_note(self, title: str) -> Union[KeepNotePersonal, None]:
+        """Find a note by title, ignoring the whitespace around `title` and around the note's title.
+
+        Local only, never a request. Call :meth:`sync` first, otherwise no note is found.
+
+        Parameters
+        -----------
+        title : :class:`str`
+            The title to look for, eg. "Todo" finds a note titled "  Todo".
+
+        Returns
+        --------
+        :class:`KeepNotePersonal` | None
+            The first match in :meth:`get_notes`, or None when no note has that title.
+            - A checklist comes back as a :class:`KeepChecklistPersonal`.
+
+        """
+        wanted: str = title.strip()
+        for note in self.get_notes():
+            if note.title.strip() == wanted:
+                return note
+
+        return None
+
+    def get_notes(self) -> list[KeepNotePersonal]:
+        """Get the top level notes this service holds, without trashed or deleted notes.
+
+        Local only, never a request. Call :meth:`sync` first to fetch the account's notes.
+
+        Returns
+        --------
+        list[:class:`KeepNotePersonal`]
+            The notes and checklists, in the order :meth:`sync` received them.
+            - A checklist comes back as a :class:`KeepChecklistPersonal`.
+            - Archived notes are included.
+
+        """
+        notes: list[KeepNotePersonal] = []
+        for part in self._parts.values():
+            # Entries of a checklist sit in the same map, a note is the only top level type.
+            if not isinstance(part, KeepNotePersonal):
+                continue
+            if part.trashed is False and part.deleted is False:
+                notes.append(part)
+
+        return notes
 
     # * Sync.
     def sync(self, **params: Any) -> None:

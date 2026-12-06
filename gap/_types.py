@@ -273,6 +273,9 @@ class NotePersonalTimestampsTyped(TypedDict, total=False):
     trashed: str
     deleted: str
     userEdited: str
+    # Seen on shared notes only.
+    recentSharedChangesSeen: str
+    shareRequestProcessed: str
 
 
 class NotePersonalLabelTyped(TypedDict, total=False):
@@ -320,6 +323,15 @@ class NotePersonalTyped(NotePersonalPartTyped, total=False):
     labelIds: list[NotePersonalLabelTyped]
     collaborators: list[dict[str, Any]]
     shareRequests: list[dict[str, Any]]
+    moved: str
+    baseNoteRevision: str
+    xplatModel: bool
+    representation: str
+    lastModifierEmail: str
+    background: dict[str, Any]
+    shareState: str
+    roleInfo: list[dict[str, Any]]
+    tasks: list[dict[str, Any]]
 
 
 class ItemPersonalTyped(NotePersonalPartTyped, total=False):
@@ -329,6 +341,7 @@ class ItemPersonalTyped(NotePersonalPartTyped, total=False):
     checked: bool
     parentServerId: str
     superListItemId: str
+    superListItemServerId: str
 
 
 class BlobPersonalTyped(NotePersonalPartTyped, total=False):

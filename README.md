@@ -210,13 +210,33 @@ print(note.text)
 > Requires `pip install gap[personal]` for the `gpsoauth` dependency.
 
 ```python
-from gap import KeepServicePersonal
+from gap import KeepChecklistPersonal, KeepServicePersonal
 
 keep = KeepServicePersonal(email="you@gmail.com", master_token="aas_et/...")
 keep.sync()
 
-for note in keep.notes.values():
+for note in keep.get_notes():
     print(note.title)
+
+# Add an entry to a checklist, at the bottom by default.
+shopping = keep.find_note(title="Shopping")
+if isinstance(shopping, KeepChecklistPersonal):
+    milk = shopping.add_item("Milk")
+    shopping.add_item("2%", parent=milk)
+
+# Or make a new checklist.
+packing = keep.create_checklist(title="Packing")
+packing.add_item("Socks")
+
+# Every change above is sent here.
+keep.sync()
+```
+
+A master token comes from a one time `oauth_token`. Sign in at https://accounts.google.com/EmbeddedSetup, copy the
+`oauth_token` cookie (it starts `oauth2_4/`), then exchange it once and keep the result somewhere safe:
+
+```python
+token = KeepServicePersonal.exchange_token(email="you@gmail.com", oauth_token="oauth2_4/...")["Token"]
 ```
 
 # Credits
