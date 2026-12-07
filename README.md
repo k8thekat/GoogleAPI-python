@@ -4,7 +4,7 @@
 
 A typed Python wrapper around Google's API client libraries, giving you Calendar, Gmail and Keep behind a consistent, Pythonic interface instead of raw `googleapiclient` dicts.
 
-![Version](https://img.shields.io/pypi/v/gap?label=PyPI)
+![Version](https://img.shields.io/pypi/v/googleapi-python?label=PyPI)
 
 ### Key Features
 
@@ -31,8 +31,10 @@ _Python 3.12 or higher is required_
 
 ```bash
 # Linux/macOS/Windows
-pip install gap
+pip install googleapi-python
 ```
+
+The package installs as `googleapi-python` and imports as `gap`.
 
 ## Google Credentials
 
@@ -127,7 +129,7 @@ directly if you want the pairs without a service attached.
 > ⚠️ `KeepServicePersonal` uses the private Android `notes/v1/changes` endpoint
 > for consumer `@gmail.com` accounts. It is **not** a `GoogleService` subclass,
 > it handles its own auth via `gpsoauth` master-token exchange. Install with
-> `pip install gap[personal]` to pull the `gpsoauth` dependency.
+> `pip install googleapi-python[personal]` to pull the `gpsoauth` dependency.
 
 # Usage
 
@@ -207,7 +209,7 @@ print(note.text)
 
 ## Keep (Personal / consumer)
 
-> Requires `pip install gap[personal]` for the `gpsoauth` dependency.
+> Requires `pip install googleapi-python[personal]` for the `gpsoauth` dependency.
 
 ```python
 from gap import KeepChecklistPersonal, KeepServicePersonal

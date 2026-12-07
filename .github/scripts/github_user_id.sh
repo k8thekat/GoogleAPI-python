@@ -1,4 +1,3 @@
-cat ~/.local/bin/ghnoreply 
 #!/bin/bash
 
 USERNAME=$1

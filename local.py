@@ -1,15 +1,31 @@
-"""Developer driver for GAP. NOT shipped in the package.
+"""Copyright (C) 2021-2026 Katelynn Cadwallader.
 
-Run things by hand without having to spin up a REPL:
+This file is part of GoogleAPI-Python.
 
-    python local.py -local          # run local_test()
-    python local.py -local -debug   # ... with DEBUG logging
-    python local.py -info           # INFO logging
-    python local.py --upgrade <pkg> # uv sync -n --upgrade-package <pkg>
+GoogleAPI-Python is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation; either version 3, or (at your option)
+any later version.
 
-Reads `.local.ini` for the token path and my Calendar IDs. Copy
-`.local.ini.sample` over to it before the first run. `.local.ini` is gitignored.
+GoogleAPI-Python is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
+or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public
+License for more details.
+
+You should have received a copy of the GNU General Public License
+along with GoogleAPI-Python; see the file COPYING.  If not, write to the Free
+Software Foundation, 51 Franklin Street - Fifth Floor, Boston, MA
+02110-1301, USA.
 """
+
+# Developer driver for GAP. The package doesn't ship this file.
+# Run a test by hand without having to spin up a REPL:
+#    python local.py -local          # run local_test()
+#    python local.py -local -debug   # ... with DEBUG logging
+#    python local.py -info           # INFO logging
+#    python local.py --upgrade <pkg> # uv sync -n --upgrade-package <pkg>
+# Reads `.local.ini` for the token path and my Calendar IDs. Copy
+# `.local.ini.sample` over to it before the first run. `.local.ini` is gitignored.
 
 from __future__ import annotations
 
@@ -25,14 +41,14 @@ from gap import CalendarColorEnum, CalendarService, EventsDraft, LocalTimeZoneEn
 if TYPE_CHECKING:
     from gap._types import EventsDraftTyped
 
-LOGGER: logging.Logger = logging.getLogger()
+LOGGER: logging.Logger = logging.getLogger(__name__)
 
 # My gitignored dev config. Real Calendar IDs live in here, not in this file.
 # Copy `.local.ini.sample` to `.local.ini` if the file is missing.
 CONFIG_PATH: Path = Path(__file__).parent.joinpath(".local.ini")
 
 # The Calendar I test against, as named in the ini's [GAP.Calendars] section.
-DWEEB_FAMILY_NAME = "Dweeb Family"
+DWEEB_FAMILY_NAME: str = "Dweeb Family"
 
 
 def build_test_draft(calendar_id: str) -> EventsDraft:

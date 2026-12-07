@@ -1,7 +1,3 @@
-# The changelog workflow, from neko_devkit. Copy it to `.github/workflows/changelog.yml`, then:
-# - Set the branch below to the one the changelog is written on.
-# - Pin neko_devkit's tag in the install line.
-# - Run `neko-secrets` once, so the repo has the NEKO_DEVKIT_TOKEN secret the install reads.
 name: changelog
 
 on:

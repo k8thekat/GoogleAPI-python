@@ -1,6 +1,6 @@
 {
     "python.analysis.supportRestructuredText": true,
-    "autoDocstring.customTemplatePath": "./gap/numpy_templates/numpy_overwrite.mustache",
+    "autoDocstring.customTemplatePath": "./.venv/lib/python3.12/site-packages/neko_devkit/templates/numpy.mustache",
     "autoDocstring.startOnNewLine": false,
     "autoDocstring.quoteStyle": "\"\"\"",
     "autoDocstring.guessTypes": true,

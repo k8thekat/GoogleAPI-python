@@ -9,10 +9,16 @@ if [ "$confirm" = "y" ]; then
     # rm -r ./dist
     uv build
     read -p "Set Version (vX.X.X): " version
-    echo "Results:" $version
+    echo "Results:" "$version"
+    # The tag has to match `__version__`, or the release ships a different version than it's tagged as.
+    init_version="$(grep -m 1 '^__version__' ./gap/__init__.py | cut -d '"' -f 2)"
+    if [ "$version" != "v$init_version" ]; then
+        echo "Version mismatch: you typed $version, but gap/__init__.py has v$init_version. Aborting..."
+        exit 1
+    fi
     read -p "Set Tag Notes: " notes
-    echo "Results:" $notes
-    git tag -a $version -m "$notes"
+    echo "Results:" "$notes"
+    git tag -a "$version" -m "$notes"
     git push --follow-tags
 else
     echo "Aborting..."

@@ -282,39 +282,6 @@ wheels = [
 ]
 
 [[package]]
-name = "gap"
-source = { editable = "." }
-dependencies = [
-    { name = "google-api-python-client" },
-    { name = "google-auth-oauthlib" },
-    { name = "protobuf" },
-    { name = "requests" },
-]
-
-[package.optional-dependencies]
-personal = [
-    { name = "gpsoauth" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "neko-devkit" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "google-api-python-client", specifier = ">=2.198.0" },
-    { name = "google-auth-oauthlib", specifier = ">=1.4.0" },
-    { name = "gpsoauth", marker = "extra == 'personal'", specifier = ">=2.0.0" },
-    { name = "protobuf", specifier = ">=7.35.1" },
-    { name = "requests", specifier = ">=2.34.2" },
-]
-provides-extras = ["personal"]
-
-[package.metadata.requires-dev]
-dev = [{ name = "neko-devkit", git = "ssh://git@github.com/k8thekat/neko_devkit.git?rev=v0.4.0" }]
-
-[[package]]
 name = "google-api-core"
 version = "2.34.0"
 source = { registry = "https://pypi.org/simple" }
@@ -384,6 +351,39 @@ sdist = { url = "https://files.pythonhosted.org/packages/dd/fb/e8def92f788410d96
 wheels = [
     { url = "https://files.pythonhosted.org/packages/6f/32/ebf82c6ae8c1caf975b3153d763f3b765dddafa01d2a6c2a142fde28bda7/google_auth_oauthlib-1.4.1-py3-none-any.whl", hash = "sha256:a1be43ec69fe563ac9b2c4d6fc4334b323b21cbdc59a638b5fa34dd4d5a2a348", size = 19540, upload-time = "2026-08-24T21:55:06.96Z" },
 ]
+
+[[package]]
+name = "googleapi-python"
+source = { editable = "." }
+dependencies = [
+    { name = "google-api-python-client" },
+    { name = "google-auth-oauthlib" },
+    { name = "protobuf" },
+    { name = "requests" },
+]
+
+[package.optional-dependencies]
+personal = [
+    { name = "gpsoauth" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "neko-devkit" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "google-api-python-client", specifier = ">=2.198.0" },
+    { name = "google-auth-oauthlib", specifier = ">=1.4.0" },
+    { name = "gpsoauth", marker = "extra == 'personal'", specifier = ">=2.0.0" },
+    { name = "protobuf", specifier = ">=7.35.1" },
+    { name = "requests", specifier = ">=2.34.2" },
+]
+provides-extras = ["personal"]
+
+[package.metadata.requires-dev]
+dev = [{ name = "neko-devkit", git = "ssh://git@github.com/k8thekat/neko_devkit.git?rev=v0.4.0" }]
 
 [[package]]
 name = "googleapis-common-protos"

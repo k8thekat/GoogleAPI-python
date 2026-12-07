@@ -18,7 +18,8 @@ blocking. Callers who need async should wrap calls in `asyncio.to_thread`.
 - **Package manager:** `uv`. Use `uv sync`, or `uv pip install -e .` / `-e .[personal]`.
   Dependencies live in `pyproject.toml`; there is no `requirements.txt`.
 - **Build backend:** `setuptools>=77`, dynamic version pulled from `gap.__version__`.
-  Run `build.bash`, it verifies the VENV and the `__init__.py` version before tagging.
+  Run `build.bash` to tag a release. It asks you to confirm the VENV, and stops if the typed tag doesn't match
+  `gap.__version__`.
 - **Type checking:** Pyright **strict**, Python 3.12, venv pinned to `./.venv`.
 - **Linting:** Ruff, line length **140**. Respect the configured ignore list in
   `pyproject.toml` rather than "fixing" suppressed rules.
@@ -38,8 +39,9 @@ blocking. Callers who need async should wrap calls in `asyncio.to_thread`.
     map. No internal package imports; this is the leaf dependency.
   - **`gap/_resources.py`** - Resource typing shims (`*Resource`, subclass
     `googleapiclient.discovery.Resource`). They are never instantiated by us; `build()`
-    hands back real Resource objects at runtime. Their methods are all
-    `return super().<name>(**kwargs)  # type: ignore`.
+    hands back real Resource objects at runtime. An endpoint method is
+    `return super().<name>(**kwargs)  # type: ignore[misc]`. A collection accessor (`events()`, `users()`)
+    takes no arguments and is `return super().<name>()`.
   - **`gap/_calendar.py`** - Calendar data models: `CalendarList`, `CalendarListEntry`,
     `Events`, `EventsList`, `EventsDraft`.
   - **`gap/_mail.py`** - Mail data models: `MailMessage`, `MailMessageBody`,
@@ -65,26 +67,28 @@ blocking. Callers who need async should wrap calls in `asyncio.to_thread`.
 
 ## Docstring Format
 
-Always use NumPy-style docstrings as defined by `gap/numpy_templates/numpy_overwrite.mustache`.
+Always use NumPy-style docstrings as defined by neko_devkit's `templates/numpy.mustache`. VS Code's autoDocstring
+reads it from the venv, see `.vscode/settings.json`.
 
 - Parameters use `name : :class:`Type`` on one line, with a space before the colon, description indented below.
 - Optional/keyword params append `, optional` and include `by default {{value}}`.
 - Return type uses `:class:`Type`` followed by an indented description.
-- Underline lengths follow the template (one character longer than the heading).
+- A new docstring's underlines match the length of their heading.
+  - The older docstrings use underlines one character longer. Leave them as they are.
 
 ```python
 def example(path: Path, value: str | None = None) -> dict[str, str]:
     """Short one-line description.
 
     Parameters
-    -----------
+    ----------
     path : :class:`Path`
         Description of path.
     value : :class:`str | None`, optional
         Description of value, by default None.
 
     Returns
-    --------
+    -------
     dict[:class:`str`, :class:`str`]
         Description of return value.
 
@@ -102,4 +106,5 @@ Never leave the autoDocstring `_description_` / `_type_` placeholders in committ
 - Log with `%s` lazy formatting, not f-strings.
 - Raise with real formatted messages: `raise ValueError(f"...{value}")`, never
   `raise ValueError("...%s", value)`. The second form silently stores a tuple.
-- `TODO.md` uses ⭐ done, 🗨 suggestion, ⚠️ issue, ⛔ deprecated/removed.
+- `TODO.md` follows the global format: plain `- ` bullets under `##` and `###` headings, with no emoji markers.
+  Finished work leaves the file, and the commit and `CHANGELOG.md` record it.

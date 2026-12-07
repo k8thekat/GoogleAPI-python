@@ -3,7 +3,7 @@ requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "gap"
+name = "googleapi-python"
 dynamic = ["version"]
 authors = [
     { name = "k8thekat", email = "Cadwalladerkatelynn@gmail.com" },
@@ -44,7 +44,7 @@ keywords = ["google", "api", "calendar", "gmail", "keep"]
 # so the dependency stays out of the base install for the majority who only want the
 # Calendar, Gmail and Workspace Keep services.
 #
-#   pip install gap[personal]
+#   pip install googleapi-python[personal]
 #
 # Without it `gap` still imports cleanly; constructing `KeepServicePersonal` and calling
 # `exchange_token` raise `KeepSyncError` telling you to install the extra.
@@ -62,14 +62,14 @@ packages = ["gap"]
 include-package-data = true
 
 [tool.setuptools.package-data]
-gap = ["py.typed", "numpy_templates/*.mustache"]
+gap = ["py.typed"]
 
 [tool.ruff]
 target-version = "py312"
 line-length = 140
 
 [tool.ruff.lint]
-exclude = ["docs/extensions/*.py", ".logs"]
+exclude = [".logs"]
 select = ["ALL"]
 ignore = [
     "ANN401",
@@ -81,7 +81,7 @@ ignore = [
     "D107", # `__init__` params are documented on the class docstring instead.
     "D203", # Incompatible with D211, which we keep.
     "D213", # Incompatible with D212, which we keep.
-    "D409", # Our numpy template uses longer section underlines on purpose.
+    "D409", # Our older docstrings use section underlines one longer than the heading.
     "EM101", # We want the message inline at the `raise`, not hoisted to a variable.
     "EM102", # Same as EM101 but for f-strings.
     "PGH004", # `# ruff: noqa` in `__init__.py` is deliberate.
@@ -157,3 +157,20 @@ neko-devkit = { git = "ssh://git@github.com/k8thekat/neko_devkit.git", rev = "v0
 dev = [
     "neko-devkit",
 ]
+
+[tool.land_check]
+# The landing check, `python3 ~/.claude/hooks/land_check.py <base>`.
+paths = ["gap", "*.md", "local.py"]
+format = ["gap/"]
+pyright_project = true
+# A public method is API that nothing in the repo calls, so only unused `_` names are dead code.
+dead_code = "private"
+# Her AI-free commit (CODING_STYLE.md section 0), so `her-line` can tell her lines apart.
+# The commits after 2025 count as Claude's.
+voice_pins = ["68955c4"]
+
+[tool.vulture]
+# Dead code, as land_check's `dead-code` WARN reports it. List what a framework calls by itself, since vulture can't
+# see that use. Nothing calls a `_` name here on its own, so the list is empty.
+paths = ["gap", "local.py"]
+ignore_names = []
