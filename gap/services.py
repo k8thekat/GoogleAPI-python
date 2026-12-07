@@ -47,9 +47,8 @@ from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials as Credentials_oa
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
-from googleapiclient.errors import HttpError
 
-from ._enums import KeepTypeEnum, MailFormatEnum
+from ._enums import CalendarColorEnum, EventTypeEnum, KeepTypeEnum, MailFormatEnum
 from ._keep import KEEP_EPOCH, KEEP_NODE_SETTINGS
 from ._types import CalendarID
 from .modules import (
@@ -76,7 +75,6 @@ from .modules import (
     MailUserProfile,
     MailUserResource,
     keep_now,
-    to_snake_case,
 )
 
 if TYPE_CHECKING:
@@ -133,9 +131,7 @@ def ini_load(file: Path, options: list[str], section: str = INI_SECTION) -> list
     if not file.is_file():
         raise FileNotFoundError(f"<ini_load> | Failed to load file. | Path: {file.as_posix()}")
 
-    # The `list` converter lets a comma separated option come back as a real list via
-    # `settings.getlist(...)`, handy for a set of calendar IDs.
-    settings = ConfigParser(converters={"list": lambda setting: [value.strip() for value in setting.split(",")]})
+    settings = ConfigParser()
     settings.read(filenames=file)
 
     if section not in settings.sections():
@@ -380,6 +376,10 @@ class GoogleService:
             creds = flow.run_local_server(port=0)
 
         # Cache whatever we ended up with for the next run.
+        # The token file holds a refresh token. We keep it readable by its owner only.
+        # `touch` sets the mode on a new file, `chmod` fixes a file an older version wrote.
+        token_file.touch(mode=0o600, exist_ok=True)
+        token_file.chmod(mode=0o600)
         with token_file.open(mode="w") as token:
             token.write(creds.to_json())
         return creds
@@ -427,7 +427,7 @@ class CalendarService(GoogleService):
 
         ```ini
         [GAP]
-        TOKEN_PATH = /home/kat/gitHub/GoogleAPI-python
+        TOKEN_PATH = ~/.config/gap
 
         [GAP.Calendars]
         personal = primary
@@ -488,6 +488,11 @@ class CalendarService(GoogleService):
     def create_event(self, event: EventsDraft) -> Events:
         """Create an Event on the Calendar the draft points at.
 
+        Fields the draft leaves unset get a default:
+        - `colorId` is :attr:`CalendarColorEnum.bold_red`.
+        - `eventType` is :attr:`EventTypeEnum.default`.
+        - `reminders` uses the Calendar's default reminders.
+
         Parameters
         -----------
         event : :class:`EventsDraft`
@@ -499,7 +504,14 @@ class CalendarService(GoogleService):
             The created Event as returned by the API.
 
         """
-        request: HttpRequest = self.service.events().insert(calendarId=event.calendar_id, body=event.to_dict())
+        # The defaults live in this method only. `update_event()` sends the caller's fields alone.
+        body: dict[str, Any] = {
+            "colorId": str(CalendarColorEnum.bold_red.value),
+            "eventType": EventTypeEnum.default.value,
+            "reminders": {"useDefault": True},
+        }
+        body.update(event.to_dict())
+        request: HttpRequest = self.service.events().insert(calendarId=event.calendar_id, body=body)
         return Events(calendar_id=event.calendar_id, **request.execute())
 
     def delete_event(self, event: Events) -> None:
@@ -512,16 +524,19 @@ class CalendarService(GoogleService):
 
         Raises
         -------
+        :exc:`HttpError`
+            If the API refuses the delete, eg. the Event doesn't exist on that Calendar.
         :exc:`ValueError`
             If the API response is not the expected empty body.
 
         """
         request: HttpRequest = self.service.events().delete(calendarId=event.calendar_id, eventId=event.id)
-        try:
-            result: Any = request.execute()
-        except HttpError as e:
-            LOGGER.warning("<%s.delete_event> | We encountered an error. | %s", type(self).__name__, e)
-            return
+        # try:
+        #     result: Any = request.execute()
+        # except HttpError as e:
+        #     LOGGER.warning("<%s.delete_event> | We encountered an error. | %s", type(self).__name__, e)
+        #     return
+        result: Any = request.execute()
 
         # A successful delete comes back as an empty body.
         if not result:
@@ -660,19 +675,33 @@ class CalendarService(GoogleService):
         """
         return "\n".join(f"Name: {entry.summary} | ID: {entry.id}" for entry in self.get_calendars())
 
-    def get_all_events(self, calendar: Union[list[CalendarID], None] = None) -> list[Events]:
-        """Get every upcoming Event across a set of Calendars.
+    def get_all_events(
+        self,
+        calendar: Union[list[CalendarID], None] = None,
+        *,
+        since_time: Union[datetime, None] = None,
+        upto_time: Union[datetime, None] = None,
+        max_results: int = 10,
+    ) -> list[Events]:
+        """Get the upcoming Events across a set of Calendars, one :meth:`get_calendar_events_by_date` call per Calendar.
 
         Parameters
         -----------
         calendar : list[:class:`CalendarID`] | None, optional
             The Calendars to pull from, by default None. When omitted we use the
             Calendars from the ini (see `from_ini()`).
+        since_time : :class:`datetime` | None, optional
+            The start of the window, by default None, which is `datetime.now()`.
+        upto_time : :class:`datetime` | None, optional
+            The end of the window, by default None, which is 30 days out from now.
+        max_results : :class:`int`, optional
+            How many Events to return at most from each Calendar, by default 10.
 
         Returns
         --------
         list[:class:`Events`]
             The Events from every Calendar, flattened into one list.
+            - Each Calendar adds its first `max_results` Events in the window, ordered by start time.
 
         Raises
         -------
@@ -691,7 +720,12 @@ class CalendarService(GoogleService):
 
         all_events: list[Events] = []
         for entry in calendar:
-            event_list: EventsList = self.get_calendar_events_by_date(calendar_id=entry["id"])
+            event_list: EventsList = self.get_calendar_events_by_date(
+                calendar_id=entry["id"],
+                since_time=since_time,
+                upto_time=upto_time,
+                max_results=max_results,
+            )
             if len(event_list.events) == 0:
                 LOGGER.info("<%s.get_all_events> | No upcoming Events on %s.", type(self).__name__, entry["id"])
                 continue
@@ -701,15 +735,15 @@ class CalendarService(GoogleService):
     def update_event(self, old_event: Events, event_draft: Union[EventsDraft, EventsDraftTyped]) -> Events:
         """Update an existing Event with the fields from a draft.
 
-        Re-fetches the Event first so we send back a complete body, the API's update
-        is a replace, not a merge.
+        Only the fields set on `event_draft` change. Every other field of the Event keeps its value.
 
         Parameters
         -----------
         old_event : :class:`Events`
-            The Event to update; only its `id` and `calendar_id` are used.
+            The Event to update. Only its `id` and `calendar_id` are used.
         event_draft : :class:`EventsDraft` | :class:`EventsDraftTyped`
             The fields to overwrite on the Event.
+            - The defaults :meth:`create_event` fills in are not sent. The Event keeps its colour, type and reminders.
 
         Returns
         --------
@@ -717,20 +751,32 @@ class CalendarService(GoogleService):
             The updated Event as returned by the API.
 
         """
-        event: Events = self.get_event(event_id=old_event.id, calendar_id=old_event.calendar_id)
-        # `changes` is the API's camelCase shape either way. `to_dict()` builds a request
-        # body, and `EventsDraftTyped` mirrors one. Our attributes are snake_case, so
-        # convert before applying or we set a shadow field the update body then dupes.
-        changes: dict[str, Any] = event_draft.to_dict() if isinstance(event_draft, EventsDraft) else dict(event_draft)
-        for key, value in changes.items():
-            setattr(event, to_snake_case(key), value)
+        # event: Events = self.get_event(event_id=old_event.id, calendar_id=old_event.calendar_id)
+        # # `changes` is the API's camelCase shape either way. `to_dict()` builds a request
+        # # body, and `EventsDraftTyped` mirrors one. Our attributes are snake_case, so
+        # # convert before applying or we set a shadow field the update body then dupes.
+        # changes: dict[str, Any] = event_draft.to_dict() if isinstance(event_draft, EventsDraft) else dict(event_draft)
+        # for key, value in changes.items():
+        #     setattr(event, to_snake_case(key), value)
 
-        request: HttpRequest = self.service.events().update(
-            calendarId=event.calendar_id,
-            eventId=event.id,
-            body=event.to_dict(),
+        # request: HttpRequest = self.service.events().update(
+        #     calendarId=event.calendar_id,
+        #     eventId=event.id,
+        #     body=event.to_dict(),
+        # )
+        # return Events(calendar_id=event.calendar_id, **request.execute())
+
+        # A dict goes through `EventsDraft` too, which validates `start` / `end` and turns snake_case keys into camelCase.
+        if not isinstance(event_draft, EventsDraft):
+            event_draft = EventsDraft(calendar_id=old_event.calendar_id, data=event_draft)
+
+        # `patch` merges the body into the Event, where `update` would replace the whole Event with it.
+        request: HttpRequest = self.service.events().patch(
+            calendarId=old_event.calendar_id,
+            eventId=old_event.id,
+            body=event_draft.to_dict(),
         )
-        return Events(calendar_id=event.calendar_id, **request.execute())
+        return Events(calendar_id=old_event.calendar_id, **request.execute())
 
 
 class MailService(GoogleService):
@@ -745,6 +791,11 @@ class MailService(GoogleService):
     -----------
     token_path: :class:`Path`
         The directory holding your `client_secret.json`.
+
+    Attributes
+    -----------
+    LABELS : list[:class:`LabelID`]
+        The name and ID of every label from the last :meth:`get_labels` call. Empty until the first call.
 
     """
 
@@ -765,6 +816,10 @@ class MailService(GoogleService):
     MAX_RESULTS: ClassVar[int] = 500
 
     LABELS: list[LabelID]
+
+    def __init__(self, token_path: Path) -> None:
+        super().__init__(token_path=token_path)
+        self.LABELS = []  # pyright: ignore[reportConstantRedefinition]
 
     def get_profile(self, user_id: str = "me") -> MailUserProfile:
         """Get the profile of the authenticated account.
@@ -877,7 +932,7 @@ class MailService(GoogleService):
         message_id: str,
         message_format: Union[MailFormatEnum, str, None] = None,
         user_id: str = "me",
-    ) -> Union[MailMessage, None]:
+    ) -> MailMessage:
         """Get a single message from the mailbox.
 
         https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/get
@@ -895,20 +950,20 @@ class MailService(GoogleService):
 
         Returns
         --------
-        :class:`MailMessage` | None
-            The message, or None if the request failed.
+        :class:`MailMessage`
+            The message.
+
+        Raises
+        -------
+        :exc:`HttpError`
+            If the API refuses the request, eg. no message has that ID.
 
         """
-        try:
-            if message_format is None:
-                request: HttpRequest = self.service.users().messages().get(userId=user_id, id=message_id)
-            else:
-                request = self.service.users().messages().get(userId=user_id, id=message_id, format=message_format)
-            message = MailMessage(**request.execute())
-        except HttpError as e:
-            LOGGER.warning("<%s.get_message> | Failed to get the message %s. | %s", type(self).__name__, message_id, e)
-            return None
-        return message
+        if message_format is None:
+            request: HttpRequest = self.service.users().messages().get(userId=user_id, id=message_id)
+        else:
+            request = self.service.users().messages().get(userId=user_id, id=message_id, format=message_format)
+        return MailMessage(**request.execute())
 
     def create_draft(self, body: MailMessage, user_id: str = "me") -> MailDraft:
         """Create a Draft from a composed message.
@@ -978,7 +1033,7 @@ class MailService(GoogleService):
         message_id: str,
         message_format: Union[MailFormatEnum, str, None] = None,
         user_id: str = "me",
-    ) -> Union[MailMessage, None]:
+    ) -> MailMessage:
         """Get an existing Draft from the mailbox.
 
         Parameters
@@ -992,28 +1047,36 @@ class MailService(GoogleService):
 
         Returns
         --------
-        :class:`MailMessage` | None
-            The Draft's message, or None if the request failed.
+        :class:`MailMessage`
+            The Draft's message.
 
         Raises
         -------
         :exc:`ValueError`
             If `message_id` is not a Draft ID.
+        :exc:`HttpError`
+            If the API refuses the request, eg. no Draft has that ID.
 
         """
         # Draft IDs are prefixed with "r"; a message ID here would 404 confusingly.
         if not message_id.startswith("r"):
             raise ValueError(f"Your message_id is not of the right type, it will start with an 'r'. | Value: {message_id}")
 
-        try:
-            if message_format is None:
-                request: HttpRequest = self.service.users().drafts().get(userId=user_id, id=message_id)
-            else:
-                request = self.service.users().drafts().get(userId=user_id, id=message_id, format=message_format)
-            draft = MailDraft(**request.execute())
-        except HttpError as e:
-            LOGGER.warning("<%s.get_draft> | Failed to get the Draft %s. | %s", type(self).__name__, message_id, e)
-            return None
+        # try:
+        #     if message_format is None:
+        #         request: HttpRequest = self.service.users().drafts().get(userId=user_id, id=message_id)
+        #     else:
+        #         request = self.service.users().drafts().get(userId=user_id, id=message_id, format=message_format)
+        #     draft = MailDraft(**request.execute())
+        # except HttpError as e:
+        #     LOGGER.warning("<%s.get_draft> | Failed to get the Draft %s. | %s", type(self).__name__, message_id, e)
+        #     return None
+        # return draft.message
+        if message_format is None:
+            request: HttpRequest = self.service.users().drafts().get(userId=user_id, id=message_id)
+        else:
+            request = self.service.users().drafts().get(userId=user_id, id=message_id, format=message_format)
+        draft: MailDraft = MailDraft(**request.execute())
         return draft.message
 
     def update_draft(self, message_id: str, body: MailMessage, user_id: str = "me") -> MailMessage:
@@ -1038,8 +1101,10 @@ class MailService(GoogleService):
         draft = MailDraft(**request.execute())
         return draft.message
 
-    def append_draft(self, message_id: str, body: str, user_id: str = "me") -> Union[MailMessage, None]:
-        """Append text to the end of an existing Draft, preserving its headers.
+    def append_draft(self, message_id: str, body: str, user_id: str = "me") -> MailMessage:
+        """Append text to the end of an existing Draft, preserving its headers and its thread.
+
+        A text and HTML Draft keeps only its plain text part. See :meth:`MailMessage.update_email`.
 
         Parameters
         -----------
@@ -1052,19 +1117,28 @@ class MailService(GoogleService):
 
         Returns
         --------
-        :class:`MailMessage` | None
-            The updated message, or None if the Draft could not be found.
+        :class:`MailMessage`
+            The updated message.
+
+        Raises
+        -------
+        :exc:`ValueError`
+            If `message_id` is not a Draft ID.
+        :exc:`HttpError`
+            If the API refuses to fetch the Draft, eg. no Draft has that ID.
+        :exc:`HttpError`
+            If the API refuses the update.
 
         """
         # `full` so we get the parsed headers/body back to rebuild the email from.
-        existing: Union[MailMessage, None] = self.get_draft(
+        existing: MailMessage = self.get_draft(
             message_id=message_id,
             message_format=MailFormatEnum.full,
             user_id=user_id,
         )
-        if existing is None:
-            LOGGER.warning("<%s.append_draft> | Failed to find the Draft %s.", type(self).__name__, message_id)
-            return None
+        # if existing is None:
+        #     LOGGER.warning("<%s.append_draft> | Failed to find the Draft %s.", type(self).__name__, message_id)
+        #     return None
 
         return self.update_draft(message_id=message_id, body=existing.update_email(body=body), user_id=user_id)
 
@@ -1167,17 +1241,15 @@ class KeepService(GoogleService):
 
         Raises
         -------
+        :exc:`HttpError`
+            If the API refuses the delete, eg. no note has that name.
         :exc:`ValueError`
             If the API response is not the expected empty body.
 
         """
         name: str = note.name if isinstance(note, KeepNote) else note
         request: HttpRequest = self.service.notes().delete(name=self._as_resource_name(name=name))
-        try:
-            result: Any = request.execute()
-        except HttpError as e:
-            LOGGER.warning("<%s.delete_note> | We encountered an error. | %s", type(self).__name__, e)
-            return
+        result: Any = request.execute()
 
         # A successful delete comes back as an empty body.
         if not result:
@@ -1216,7 +1288,10 @@ REQUEST_TIMEOUT: float = 30.0
 
 
 class KeepSyncError(Exception):
-    """Raised when a `changes` exchange fails. The graph is left untouched."""
+    """Raised when a consumer Keep sync fails, or the `personal` extra isn't installed.
+
+    See :meth:`KeepServicePersonal.sync` for what a failed sync leaves behind.
+    """
 
 
 class KeepServicePersonal:
@@ -1231,8 +1306,6 @@ class KeepServicePersonal:
         The account address.
     master_token : :class:`str`
         From :meth:`exchange_token`. See the warning below.
-    queue_interval : :class:`float` | None, optional
-        Seconds between flushes of the edit queue, by default `QUEUE_INTERVAL`.
 
     Warnings
     ---------
@@ -1242,16 +1315,17 @@ class KeepServicePersonal:
 
     """
 
-    #: Seconds between edit queue flushes. Mutable per instance.
-    QUEUE_INTERVAL: ClassVar[float] = 1.0
+    # #: Seconds between edit queue flushes. Mutable per instance.
+    # QUEUE_INTERVAL: ClassVar[float] = 1.0
 
-    def __init__(self, email: str, master_token: str, queue_interval: Union[float, None] = None) -> None:
+    # def __init__(self, email: str, master_token: str, queue_interval: Union[float, None] = None) -> None:
+    def __init__(self, email: str, master_token: str) -> None:
         # ! Fail early, a missing dependency is a packaging problem.
         if gpsoauth is None:
-            raise KeepSyncError(f"{type(self).__name__} needs the `personal` extra: pip install gap[personal]")
+            raise KeepSyncError(f"{type(self).__name__} needs the `personal` extra: pip install googleapi-python[personal]")
 
         self.email: str = email
-        self.queue_interval: float = self.QUEUE_INTERVAL if queue_interval is None else queue_interval
+        # self.queue_interval: float = self.QUEUE_INTERVAL if queue_interval is None else queue_interval
 
         self._master_token: str = master_token
         self._access_token: Union[str, None] = None
@@ -1294,7 +1368,7 @@ class KeepServicePersonal:
 
         """
         if gpsoauth is None:
-            raise KeepSyncError(f"{cls.__name__}.exchange_token needs the `personal` extra: pip install gap[personal]")
+            raise KeepSyncError(f"{cls.__name__}.exchange_token needs the `personal` extra: pip install googleapi-python[personal]")
 
         response: dict[str, str] = gpsoauth.exchange_token(email, oauth_token, android_id)
         # Only logged on the failure branch, a successful response holds the token.
@@ -1316,8 +1390,14 @@ class KeepServicePersonal:
         self.sync()
         return self
 
-    def __exit__(self, *_: object) -> None:
-        """Flush on the way out. Errors propagate, a failed sync must not look clean."""
+    def __exit__(self, exc_type: Union[type[BaseException], None], *_: object) -> None:
+        """Sync on the way out, unless the `with` body raised.
+
+        - When the body raised, the edits stay queued for the next :meth:`sync`, and the body's error propagates.
+        - A failed sync raises a :exc:`KeepSyncError`.
+        """
+        if exc_type is not None:
+            return
         self.sync()
 
     # * Part bookkeeping, for the models to call.
@@ -1459,7 +1539,9 @@ class KeepServicePersonal:
     def sync(self, **params: Any) -> None:
         """Exchange queued edits with the server and fold the response into the graph.
 
-        Failure leaves the graph and queue untouched, the next call retries.
+        A failed sync keeps the queued edits and the cursor. The next call sends the edits again.
+        - The edits go out with the first request. The server may hold them even when the sync fails.
+        - A part whose `type` :class:`KeepTypeEnum` doesn't list is skipped. The rest of the response is kept.
 
         Parameters
         -----------
@@ -1470,8 +1552,11 @@ class KeepServicePersonal:
         Raises
         -------
         :exc:`KeepSyncError`
-            If any request in the exchange fails. The graph is untouched and the queued
-            edits are still queued.
+            If a request in the exchange fails. The graph is untouched.
+        :exc:`KeepSyncError`
+            If the server asks for a full resync of a sync that started cold.
+        :exc:`KeepSyncError`
+            If the response can't be folded into the graph. The graph can be partly updated.
 
         """
         # * Edits ride the first request only; later pages are pure reads.
@@ -1490,11 +1575,17 @@ class KeepServicePersonal:
             outbound = []
 
             if response.get("forceFullResync") is True:
-                # ! Cursor unusable, restart cold. Pending edits go out on the retry.
+                # A cold request has no cursor to drop. Retrying a second demand would loop forever.
+                if version is None:
+                    raise KeepSyncError(f"Sync failed for {self.email}. The server demanded a full resync of a cold sync.")
+
+                # ! Cursor unusable, restart cold. Pending edits go out again on the cold request.
+                #   The cursor stays local, a failed retry leaves `version` as it was.
                 LOGGER.warning("<%s.sync> | Full resync demanded; restarting cold. | %s", type(self).__name__, self.email)
-                self.version = None
-                self.sync(**params)
-                return
+                outbound = [part.to_dict() for part in self._queued.values()]
+                pages = []
+                version = None
+                continue
 
             pages.extend(response.get("nodes", []))
             version = response.get("toVersion", version)
@@ -1503,7 +1594,12 @@ class KeepServicePersonal:
                 break
 
         # Commit the graph, then the cursor, then the queue. Only reached on a clean exchange.
-        self._build_parts(raws=pages)
+        try:
+            self._build_parts(raws=pages)
+        except Exception as e:
+            LOGGER.warning("<%s.sync> | Folding the response failed, edits stay queued. | %s", type(self).__name__, self.email, exc_info=e)
+            raise KeepSyncError(f"Sync failed for {self.email}. The response could not be folded into the graph.") from e
+
         self.version = version
         self._queued.clear()
 
@@ -1556,7 +1652,7 @@ class KeepServicePersonal:
         """
         # * Narrowing guard. `__init__` already refused, but pyright can't see across methods.
         if gpsoauth is None:  # pragma: no cover - unreachable via __init__.
-            raise KeepSyncError(f"{type(self).__name__} needs the `personal` extra: pip install gap[personal]")
+            raise KeepSyncError(f"{type(self).__name__} needs the `personal` extra: pip install googleapi-python[personal]")
 
         response: dict[str, str] = gpsoauth.perform_oauth(
             self.email,

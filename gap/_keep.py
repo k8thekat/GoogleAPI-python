@@ -258,9 +258,9 @@ class KeepItemsPersonal(MutableSequence[_KeepChildT]):
     expects : type[:class:`_KeepChildT`]
         The only type this collection will accept, a :class:`KeepBasePersonal` subclass.
     on_attach : Callable[[:class:`_KeepChildT`], None]
-        Invoked as a child enters. Registers it with the service.
+        Invoked as a child enters. Queues the child for the next sync.
     on_detach : Callable[[:class:`_KeepChildT`], None]
-        Invoked as a child leaves. Deregisters it.
+        Invoked as a child leaves. Queues the child for the next sync, the child stays registered with the service.
 
     """
 
@@ -288,16 +288,35 @@ class KeepItemsPersonal(MutableSequence[_KeepChildT]):
         return self._children[index]
 
     def __setitem__(self, index: Any, value: Any) -> None:
+        """Replace an entry. The replaced entry is deleted on the wire, the same as `del`.
+
+        Raises
+        ------
+        :exc:`TypeError`
+            If `index` is a slice.
+
+        """
+        if isinstance(index, slice):
+            raise TypeError(f"{type(self).__name__} takes a single index to replace an entry. Got a slice.")
         self._validate(value=value)
-        self._on_detach(self._children[index])
-        self._children[index] = value
-        self._on_attach(value)
+        # After the delete, a negative index would insert one place too early. We turn it into a position first.
+        position: int = range(len(self._children))[index]
+        del self[position]
+        self.insert(position, value)
 
     def __delitem__(self, index: Any) -> None:
         """Remove an entry and mark it deleted on the wire.
 
         The server must be told, otherwise the entry returns on the next sync.
+
+        Raises
+        -------
+        :exc:`TypeError`
+            If `index` is a slice.
+
         """
+        if isinstance(index, slice):
+            raise TypeError(f"{type(self).__name__} takes a single index to delete an entry. Got a slice.")
         outgoing: _KeepChildT = self._children[index]
         del self._children[index]
         outgoing.delete()
@@ -311,10 +330,14 @@ class KeepItemsPersonal(MutableSequence[_KeepChildT]):
         if self._expects is KeepSubItemPersonal:
             object.__setattr__(value, "_parent_id", self._owner._parent_id)  # pyright: ignore[reportPrivateUsage]
             object.__setattr__(value, "_super_list_item_id", self._owner.id)
+            # The owning entry carries the checklist's `serverId`.
+            object.__setattr__(value, "_parent_server_id", getattr(self._owner, "_parent_server_id", None))
         else:
             object.__setattr__(value, "_parent_id", self._owner.id)
             if isinstance(value, KeepItemPersonal):
                 object.__setattr__(value, "_super_list_item_id", None)
+                # None until the checklist has synced once and has a `serverId`.
+                object.__setattr__(value, "_parent_server_id", self._owner.raw.get("serverId"))
 
         # Anything nested under the entry moves with it. Its `parentId` names the
         # checklist, so a move that only re-pointed the entry would leave its own children
@@ -395,8 +418,6 @@ class KeepBasePersonal(metaclass=_KeepPartMeta):
     _base_version: Union[str, None] = field(default=None, repr=False)
     _raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
     _registered: bool = field(default=False, repr=False, compare=False)
-    # * Set when any tracked attribute changes. `to_dict()` sends the whole part.
-    _dirty: bool = field(default=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         """Register with the service, then start tracking edits."""
@@ -420,9 +441,16 @@ class KeepBasePersonal(metaclass=_KeepPartMeta):
         --------
         :class:`KeepBasePersonal` | None
             The part, or None for an attachment, we do not model blobs.
+            - None for a `type` :class:`KeepTypeEnum` doesn't list, or an entry with no `type`.
 
         """
-        part_type: KeepTypeEnum = KeepTypeEnum(raw["type"])
+        try:
+            part_type: KeepTypeEnum = KeepTypeEnum(raw.get("type"))
+        except ValueError:
+            # A newer Keep can send a kind of part we don't model yet. Skipping it keeps the rest of the sync.
+            LOGGER.debug("<%s.from_raw> | Skipping an unknown part. | ID: %s | Type: %s", cls.__name__, raw.get("id"), raw.get("type"))
+            return None
+
         if part_type is KeepTypeEnum.blob:
             return None
 
@@ -474,7 +502,6 @@ class KeepBasePersonal(metaclass=_KeepPartMeta):
             stamped: str = keep_now()
             self.timestamps["updated"] = stamped
             self.timestamps["userEdited"] = stamped
-            object.__setattr__(self, "_dirty", True)
             self._service.queue_part(part=self)
 
     def update(self, raw: NotePersonalPartsTyped) -> None:
@@ -489,7 +516,6 @@ class KeepBasePersonal(metaclass=_KeepPartMeta):
 
         """
         object.__setattr__(self, "_raw", dict(raw))
-        object.__setattr__(self, "_dirty", False)
         object.__setattr__(self, "text", raw.get("text", self.text))
         object.__setattr__(self, "timestamps", dict(raw.get("timestamps", self.timestamps)))
         for attribute, wire_key in (("_sort_value", "sortValue"), ("_base_version", "baseVersion"), ("_parent_id", "parentId")):
@@ -583,7 +609,12 @@ class KeepBasePersonal(metaclass=_KeepPartMeta):
             ("sortValue", self._sort_value),
             ("baseVersion", self._base_version),
         )
-        payload.update({wire_key: value for wire_key, value in optional if value is not None})
+        for wire_key, value in optional:
+            # The payload as received can still hold a key we have since cleared.
+            if value is None:
+                payload.pop(wire_key, None)
+            else:
+                payload[wire_key] = value
         return payload
 
 
@@ -675,22 +706,49 @@ class KeepItemPersonal(KeepBasePersonal):
         super().__post_init__()
         self.sub_items = self._new_collection(expects=KeepSubItemPersonal)
         for raw in self._service.pending_sub_items(item_id=self.id):
+            # A known entry was nested under this one elsewhere. Its `update()` moves it out of its old collection.
+            if self._service.get_part(part_id=raw["id"]) is not None:
+                continue
             child: Union[KeepBasePersonal, None] = KeepBasePersonal.from_raw(raw=raw, service=self._service)
             if isinstance(child, KeepSubItemPersonal):
                 self.sub_items.append(child)
 
+    def _holder(self) -> Union[KeepItemsPersonal[Any], None]:
+        """The collection this entry's wire ids point at, or None when that owner isn't known."""
+        owner: Union[KeepBasePersonal, None] = self._service.get_part(part_id=self._super_list_item_id or self._parent_id or "")
+        return getattr(owner, "sub_items" if self._super_list_item_id else "items", None)
+
     def update(self, raw: NotePersonalPartsTyped) -> None:
-        """Refresh the entry fields as well as the shared ones."""
+        """Refresh the entry fields as well as the shared ones, then follow a delete or a move made elsewhere.
+
+        - An entry deleted elsewhere leaves its collection, and stays known to the service.
+        - An entry nested, un-nested or moved to another checklist elsewhere moves to its new collection.
+        - Neither change is queued. The server holds both.
+        """
+        holder: Union[KeepItemsPersonal[Any], None] = self._holder()
         super().update(raw=raw)
         data: dict[str, Any] = dict(raw)
         fields: tuple[tuple[str, str], ...] = (
             ("checked", "checked"),
             ("_parent_server_id", "parentServerId"),
-            ("_super_list_item_id", "superListItemId"),
         )
         for attribute, wire_key in fields:
             if wire_key in data:
                 object.__setattr__(self, attribute, data[wire_key])
+
+        # Keep sends the whole entry. A missing `superListItemId` means the entry is no longer nested.
+        object.__setattr__(self, "_super_list_item_id", data.get("superListItemId") or None)
+
+        target: Union[KeepItemsPersonal[Any], None] = None if self.deleted is True else self._holder()
+        if holder is not None and holder is not target:
+            # Not through `del`, which would mark the entry deleted on the wire.
+            holder._children = [child for child in holder._children if child is not self]  # pyright: ignore[reportPrivateUsage]
+
+        if target is not None and not any(child is self for child in target):
+            # The class shows whether an entry is nested and follows the move. Both classes hold the same fields.
+            object.__setattr__(self, "__class__", KeepSubItemPersonal if self._super_list_item_id else KeepItemPersonal)
+            target.append(self)
+
         self.update_children()
 
     def update_children(self) -> None:
@@ -721,7 +779,17 @@ class KeepItemPersonal(KeepBasePersonal):
             ("parentServerId", self._parent_server_id),
             ("superListItemId", self._super_list_item_id),
         )
-        payload.update({wire_key: value for wire_key, value in optional if value is not None})
+        for wire_key, value in optional:
+            # An entry moved out of a nesting or a checklist still has the old keys in the payload as received.
+            if value is None:
+                payload.pop(wire_key, None)
+            else:
+                payload[wire_key] = value
+
+        # `superListItemServerId` names the entry this one was nested under when Keep sent it.
+        # A changed nesting makes it stale.
+        if self._super_list_item_id != self._raw.get("superListItemId"):
+            payload.pop("superListItemServerId", None)
         return payload
 
 
@@ -745,8 +813,9 @@ class KeepChecklistPersonal(KeepNotePersonal):
     Parameters
     -----------
     items: :class:`KeepItemsPersonal`, optional
-        The entries, ordered by `_sort_value` and wired by the service. Attach through
+        The top level entries, in the order Keep sent them, then the order they were added. Attach through
         this collection, never by mutating an underlying list.
+        - :attr:`~KeepBasePersonal.sort_value` holds the order the Keep app shows.
 
     """
 
@@ -780,6 +849,9 @@ class KeepChecklistPersonal(KeepNotePersonal):
         super().__post_init__()
         self.items = self._new_collection(expects=KeepItemPersonal)
         for raw in self._service.pending_children(parent_id=self.id):
+            # A known entry was moved into this checklist elsewhere. Its `update()` moves it out of its old collection.
+            if self._service.get_part(part_id=raw["id"]) is not None:
+                continue
             child: Union[KeepBasePersonal, None] = KeepBasePersonal.from_raw(raw=raw, service=self._service)
             if isinstance(child, KeepItemPersonal):
                 self.items.append(child)

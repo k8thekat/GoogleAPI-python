@@ -15,10 +15,6 @@ Completed work isn't tracked here, `CHANGELOG.md` is the record.
 - `search_messages()` returns one page of id/threadId stubs, so reading N results costs N+1 requests.
     - A `walk` helper that follows `nextPageToken`, or a flag that fetches each message in full, would save callers the loop.
     - Kept out for now so the request count stays visible at the call site.
-- Pick one error policy and apply it across the services.
-    - `create_event` and `update_event` let an `HttpError` through.
-    - `delete_event` and `KeepService.delete_note` log it and return.
-    - `get_message` and `get_draft` log it and return None.
 - Add pagination to `get_calendar_events_by_date`. It ignores `nextPageToken`, and `get_all_events` inherits the limit.
 
 ## `gap/_calendar.py`
@@ -41,5 +37,4 @@ Completed work isn't tracked here, `CHANGELOG.md` is the record.
 - `KEEP_CLIENT_SIG` repeats gpsoauth's own default for `exchange_token()`. `perform_oauth()` still needs it, so give it a comment or a single source.
 - `_update_orphans()` is the one build path that isn't parent driven. It handles a delta carrying a lone entry whose owner is already held. Fold it into the cascade if a neater shape shows up.
 - Blob parts are parsed and discarded. Modelling them needs `getMediaLink` style URL resolution, a separate piece of protocol.
-- `queue_interval` is stored and never read, and nothing flushes the edit queue on a timer. Wire it to a flush, or drop it.
-    - No backoff either. A 429 raises `KeepSyncError` like any other failure.
+- No backoff. A 429 raises `KeepSyncError` like any other failure.

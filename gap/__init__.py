@@ -26,7 +26,7 @@ from __future__ import annotations
 __title__ = "GAP - GoogleAPI-Python"
 __author__ = "k8thekat"
 __license__ = "GPL-3.0-or-later"
-__version__ = "5.2.0"
+__version__ = "6.0.0"
 __credits__ = "Google and related packages around their API."
 
 from typing import Literal, NamedTuple
@@ -46,6 +46,6 @@ class VersionInfo(NamedTuple):
     releaseLevel: Literal["alpha", "beta", "pre-release", "release", "development"]
 
 
-version_info: VersionInfo = VersionInfo(Major=5, Minor=2, Revision=0, releaseLevel="release")
+version_info: VersionInfo = VersionInfo(Major=6, Minor=0, Revision=0, releaseLevel="release")
 
 del NamedTuple, Literal, VersionInfo

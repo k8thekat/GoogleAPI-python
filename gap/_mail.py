@@ -160,7 +160,6 @@ class MailMessage(EmailMessage):
         # Build the EmailMessage machinery up front so this object is always a
         # valid email, whether it came from a response or is being composed.
         super().__init__()
-        self._raw_response: dict[str, Any] = kwargs
         self.draft_id = draft_id
         self.id = ""
         self.label_ids = []
@@ -218,12 +217,22 @@ class MailMessage(EmailMessage):
         --------
         dict[:class:`str`, :class:`Any`]
             The body suitable for `drafts().create()` / `drafts().update()`.
+            - Carries :attr:`thread_id` as `threadId` when it is set. Gmail then keeps the Draft in its thread.
 
         """
-        return {"message": {"raw": self.to_base64()}}
+        message: dict[str, Any] = {"raw": self.to_base64()}
+        # Gmail only puts a Draft in a thread when the request names the `threadId`.
+        if self.thread_id:
+            message["threadId"] = self.thread_id
+        return {"message": message}
 
     def update_email(self, body: str) -> MailMessage:
-        """Append `body` to this message, preserving its To/From/Subject headers.
+        """Append `body` to this message and keep the headers of the fetched message.
+
+        The message must be fetched with `MailFormatEnum.full`, which carries the headers and the body parts.
+        - A text and HTML message keeps its plain text part, with `body` appended. The HTML part is dropped.
+        - The `Content-*` and `MIME-Version` headers are rebuilt for the new plain text body.
+        - :attr:`thread_id` is kept for :meth:`prepared` to send.
 
         Parameters
         -----------
@@ -236,23 +245,44 @@ class MailMessage(EmailMessage):
             Itself, recomposed with the combined body.
 
         """
-        subject = ""
-        to_email = ""
-        from_email = ""
-        for header in self.payload.headers:
-            if header.name == "Subject":
-                subject = header.value
-            elif header.name == "To":
-                to_email = header.value
-            elif header.name == "From":
-                from_email = header.value
+        # subject = ""
+        # to_email = ""
+        # from_email = ""
+        # for header in self.payload.headers:
+        #     if header.name == "Subject":
+        #         subject = header.value
+        #     elif header.name == "To":
+        #         to_email = header.value
+        #     elif header.name == "From":
+        #         from_email = header.value
 
-        return self.to_email(
-            to_email=to_email,
-            from_email=from_email,
-            subject=subject,
-            body=(self.payload.body.data + body),
-        )
+        # return self.to_email(
+        #     to_email=to_email,
+        #     from_email=from_email,
+        #     subject=subject,
+        #     body=(self.payload.body.data + body),
+        # )
+
+        # A text and HTML message is a `multipart/alternative` with an empty top level body.
+        # We look through the parts for the plain text, the shallowest one first.
+        content: str = self.payload.body.data
+        search: list[MailMessagePart] = [self.payload]
+        while search:
+            part: MailMessagePart = search.pop(0)
+            if getattr(part, "mime_type", "") == "text/plain":
+                content = part.body.data
+                break
+            search.extend(part.parts)
+
+        # Reset the EmailMessage, then copy the headers back over the new body.
+        super().__init__()
+        self.set_content(content + body)
+        for header in self.payload.headers:
+            # These describe the old body. `set_content()` wrote the ones for the new body.
+            if header.name.lower().startswith("content-") or header.name.lower() == "mime-version":
+                continue
+            self[header.name] = header.value
+        return self
 
     def __repr__(self) -> str:
         temp: list[str] = [

@@ -68,6 +68,9 @@ class EventsResource(Resource):
     def update(self, **kwargs: Any) -> HttpRequest:
         return super().update(**kwargs)  # type: ignore[misc]
 
+    def patch(self, **kwargs: Any) -> HttpRequest:
+        return super().patch(**kwargs)  # type: ignore[misc]
+
     def delete(self, **kwargs: Any) -> HttpRequest:
         return super().delete(**kwargs)  # type: ignore[misc]
 
