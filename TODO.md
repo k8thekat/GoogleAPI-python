@@ -19,6 +19,7 @@ Completed work isn't tracked here, `CHANGELOG.md` is the record.
 
 ## `gap/_calendar.py`
 - Add an `Events.from_draft()` helper. Turning a draft into an Event is manual.
+- `EventsDraftTyped` marks `start` and `end` as `Required`. A type checker then refuses a dict holding only the fields an `update_event()` changes. A partial update type, or `total=False` with `create_event()` checking for `start` and `end`, would fix it.
 
 ## `gap/_mail.py`
 - `MailMessagePart.parts` nests and nothing walks it. A `flatten()` or `get_part(mime_type=...)` helper would save callers the recursion.
@@ -36,5 +37,6 @@ Completed work isn't tracked here, `CHANGELOG.md` is the record.
     - Keep never returned `baseVersion`.
 - `KEEP_CLIENT_SIG` repeats gpsoauth's own default for `exchange_token()`. `perform_oauth()` still needs it, so give it a comment or a single source.
 - `_update_orphans()` is the one build path that isn't parent driven. It handles a delta carrying a lone entry whose owner is already held. Fold it into the cascade if a neater shape shows up.
+- Moving an entry on a checklist isn't supported. Appending a `KeepItemPersonal` to `sub_items` raises `TypeError`. Nesting an entry means removing it and adding a new entry, which gets a new ID.
 - Blob parts are parsed and discarded. Modelling them needs `getMediaLink` style URL resolution, a separate piece of protocol.
 - No backoff. A 429 raises `KeepSyncError` like any other failure.

@@ -731,12 +731,17 @@ class CalendarService(GoogleService):
             The Event to update. Only its `id` and `calendar_id` are used.
         event_draft : :class:`EventsDraft` | :class:`EventsDraftTyped`
             The fields to overwrite on the Event.
-            - The defaults :meth:`create_event` fills in are not sent. The Event keeps its colour, type and reminders.
+            - A field left unset isn't sent. The Event keeps its own colour, type and reminders.
 
         Returns
         --------
         :class:`Events`
             The updated Event as returned by the API.
+
+        Raises
+        ------
+        :exc:`HttpError`
+            If the API refuses the update, eg. the Event no longer exists.
 
         """
         # event: Events = self.get_event(event_id=old_event.id, calendar_id=old_event.calendar_id)
@@ -1276,7 +1281,7 @@ REQUEST_TIMEOUT: float = 30.0
 
 
 class KeepSyncError(Exception):
-    """Raised when a consumer Keep sync fails, or the `personal` extra isn't installed.
+    """Raised when a consumer Keep sync fails, or `gpsoauth` isn't installed (`pip install googleapi-python[personal]`).
 
     See :meth:`KeepServicePersonal.sync` for what a failed sync leaves behind.
     """
@@ -1382,7 +1387,7 @@ class KeepServicePersonal:
         """Sync on the way out, unless the `with` body raised.
 
         - When the body raised, the edits stay queued for the next :meth:`sync`, and the body's error propagates.
-        - A failed sync raises a :exc:`KeepSyncError`.
+        - A failed sync raises a :exc:`KeepSyncError`, and the edits stay queued for the next :meth:`sync`.
         """
         if exc_type is not None:
             return
@@ -1525,10 +1530,11 @@ class KeepServicePersonal:
 
     # * Sync.
     def sync(self, **params: Any) -> None:
-        """Exchange queued edits with the server and fold the response into the graph.
+        """Send the queued edits to the server, then update the notes this service holds from the response.
 
-        A failed sync keeps the queued edits and the cursor. The next call sends the edits again.
-        - The edits go out with the first request. The server may hold them even when the sync fails.
+        A failed sync keeps the queued edits, and the next call sends them again.
+        - Sending an edit twice is safe. Each edit carries its note or entry's ID and whole state.
+        - The server may hold the edits even when the sync fails.
         - A part whose `type` :class:`KeepTypeEnum` doesn't list is skipped. The rest of the response is kept.
 
         Parameters
@@ -1540,11 +1546,11 @@ class KeepServicePersonal:
         Raises
         -------
         :exc:`KeepSyncError`
-            If a request in the exchange fails. The graph is untouched.
+            If a request to the server fails. The notes this service holds don't change.
         :exc:`KeepSyncError`
             If the server asks for a full resync of a sync that started cold.
         :exc:`KeepSyncError`
-            If the response can't be folded into the graph. The graph can be partly updated.
+            If the server's response can't be read into the notes this service holds. Some notes may be updated.
 
         """
         # * Edits go out with the first request only. Later pages are reads.

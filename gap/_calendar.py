@@ -281,7 +281,9 @@ class EventsDraft:
     calendar_id : :class:`str`
         The ID of the Calendar to create the Event on.
     data : :class:`EventsDraftTyped`
-        The Event fields. `start` and `end` are required and are validated on build.
+        The Event fields. `start` and `end` are checked when given.
+        - :meth:`gap.services.CalendarService.create_event` needs `start` and `end`.
+        - :meth:`gap.services.CalendarService.update_event` needs only the fields it changes.
 
     Notes
     ------
@@ -345,7 +347,7 @@ class EventsDraft:
         --------
         dict[:class:`str`, :class:`Any`]
             The fields set on this draft, suitable for `events().insert()` or `events().patch()`.
-            - The defaults :meth:`gap.services.CalendarService.create_event` fills in are not included.
+            - A draft has no defaults. A field left unset isn't in the body.
             - `colorId` goes out as a string, eg. "11".
 
         """

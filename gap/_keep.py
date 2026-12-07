@@ -260,7 +260,8 @@ class KeepItemsPersonal(MutableSequence[_KeepChildT]):
     on_attach : Callable[[:class:`_KeepChildT`], None]
         Invoked as a child enters. Queues the child for the next sync.
     on_detach : Callable[[:class:`_KeepChildT`], None]
-        Invoked as a child leaves. Queues the child for the next sync, the child stays registered with the service.
+        Invoked as a child leaves. Queues the leaving child for the next sync.
+        - The leaving child stays registered with the service.
 
     """
 
@@ -288,7 +289,7 @@ class KeepItemsPersonal(MutableSequence[_KeepChildT]):
         return self._children[index]
 
     def __setitem__(self, index: Any, value: Any) -> None:
-        """Replace an entry. The replaced entry is deleted on the wire, the same as `del`.
+        """Replace an entry. The replaced entry is marked deleted, the same as `del`, and the next sync sends the delete and the new entry.
 
         Raises
         ------
@@ -305,7 +306,7 @@ class KeepItemsPersonal(MutableSequence[_KeepChildT]):
         self.insert(position, value)
 
     def __delitem__(self, index: Any) -> None:
-        """Remove an entry and mark it deleted on the wire.
+        """Remove an entry and mark it deleted. The next sync sends the delete to the server.
 
         The server must be told, otherwise the entry returns on the next sync.
 
@@ -721,9 +722,9 @@ class KeepItemPersonal(KeepBasePersonal):
     def update(self, raw: NotePersonalPartsTyped) -> None:
         """Refresh the entry fields as well as the shared ones, then follow a delete or a move made elsewhere.
 
-        - An entry deleted elsewhere leaves its collection, and stays known to the service.
-        - An entry nested, un-nested or moved to another checklist elsewhere moves to its new collection.
-        - Neither change is queued. The server holds both.
+        - An entry deleted in another Keep client, eg. the Keep app, leaves its collection and stays known to the service.
+        - An entry nested, un-nested or moved to another checklist in another Keep client moves to its new collection.
+        - The server holds a delete or move made in another client. Neither is queued to send back.
         """
         holder: Union[KeepItemsPersonal[Any], None] = self._holder()
         super().update(raw=raw)
@@ -813,8 +814,10 @@ class KeepChecklistPersonal(KeepNotePersonal):
     Parameters
     -----------
     items : :class:`KeepItemsPersonal`, optional
-        The top level entries, in the order Keep sent them, then the order they were added. Attach through
-        this collection, never by mutating an underlying list.
+        The top level entries, in the order Keep sent them, then the order they were added. Add and remove
+        entries through this collection, or :meth:`add_item`, never through an underlying list.
+        - Moving an entry on the list, eg. nesting it under another entry, isn't supported yet.
+          Remove it and add a new entry with the same text instead.
         - :attr:`~KeepBasePersonal.sort_value` holds the order the Keep app shows.
 
     """
