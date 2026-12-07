@@ -1,3 +1,203 @@
+# Version - 6.0.0 - [aff87d3](https://github.com/k8thekat/GoogleAPI-python/commit/aff87d3)
+## Release notes
+- BREAKING: `EventsDraft` no longer sets `color_id`, `event_type` and `reminders` on its own, and `EventsDraft.to_dict()` leaves them out. Set them on the draft to read them back. `CalendarService.create_event()` still fills them in when the draft leaves them unset.
+- BREAKING: `CalendarService.delete_event()`, `KeepService.delete_note()`, `MailService.get_message()`, `MailService.get_draft()` and `MailService.append_draft()` raise the `HttpError` of a failed request. They no longer log it and return None. Catch `googleapiclient.errors.HttpError` where you checked for None.
+- BREAKING: `KeepServicePersonal` no longer takes `queue_interval`, and `QUEUE_INTERVAL` is gone. The library never read either one. Drop the argument.
+- BREAKING: The package installs as `googleapi-python` now, and still imports as `gap`. Install it with `pip install googleapi-python`, or `pip install googleapi-python[personal]` for `KeepServicePersonal`.
+- `CalendarService.update_event()` changes only the fields set on the draft. The Event keeps its own colour, type and reminders.
+- `CalendarService.get_all_events()` takes `since_time`, `upto_time` and `max_results`, the same as `get_calendar_events_by_date()`.
+- `Events.color_id` holds the string the API sends, eg. "11".
+- `MailService.append_draft()` keeps the Draft's plain text when the Draft also has an HTML part, and keeps every header and the thread. The HTML part is dropped.
+- `MailService.get_message()`, `MailService.get_draft()` and `MailService.append_draft()` always return a `MailMessage`.
+- `MailMessage.prepared()` sends `threadId` when `thread_id` is set.
+- `MailService.LABELS` starts as an empty list. Reading it before `get_labels()` no longer raises an `AttributeError`.
+- The OAuth token file a `GoogleService` writes is now readable by its owner only (mode 0600). A token file an older version wrote is changed to 0600 the next time the service is built.
+- `KeepServicePersonal.sync()` follows an entry deleted, nested, un-nested or moved to another checklist in the Keep app. A deleted entry leaves its collection, a moved one joins its new collection.
+- `KeepServicePersonal.sync()` skips a part of a `type` `KeepTypeEnum` doesn't list, and keeps the rest of the response.
+- `KeepServicePersonal.sync()` raises `KeepSyncError` when the response can't be folded into the graph. The queued edits and the cursor are kept.
+- Leaving a `with KeepServicePersonal(...)` block that raised no longer syncs. The edits stay queued and the block's error propagates.
+- Assigning to `KeepItemsPersonal[index]` deletes the replaced entry on the next sync. A slice raises `TypeError` for assignment and `del`.
+- The `personal` extra hint names the new distribution: `pip install googleapi-python[personal]`.
+
+## Docstring follow-up
+- *Claude AI-Assisted*
+
+### gap/services.py
+- Reworded `sync()` in plain terms, and said that sending an edit twice is safe.
+- Added the `HttpError` an `update_event()` can raise.
+- Said the edits stay queued when `with`'s closing sync fails.
+- Named the install line in the `KeepSyncError` docstring.
+
+### gap/_keep.py
+- Reworded the collection docstrings: what a delete or replace sends, and which child is queued.
+- Said where a delete or move made in the Keep app comes from.
+- Said that moving an entry on a checklist isn't supported yet.
+
+### gap/_calendar.py
+- Fixed the `EventsDraft` docstring saying `start` and `end` are always required.
+	- They're checked when given, and only `create_event()` needs them.
+
+### TODO.md
+- Added the partial update typing and the entry move items.
+
+## Style sweep
+- *Claude AI-Assisted*
+
+### gap/services.py
+- Imported the models from their own modules, as the rest of the package does.
+- Moved the Resource shim imports under `TYPE_CHECKING`.
+	- They only type the `service` attributes.
+- Folded `_find_secret()` into `_authorize()`, its only caller.
+- Folded `_build_payload()` into `_post()`, its only caller.
+- Added blank lines between the blocks of `_update_orphans()`.
+- Split the semicolon sentences in the `sync()` and `get_draft()` comments and log calls.
+- Reworded the token comments to name the account's owner.
+- Reworded `include_spam_trash` as "If X or not".
+- Added the space before the colon in the class docstrings.
+- Changed the `KEEP_ROOT` comment to a plain comment.
+
+### gap/modules.py
+- Changed the dashed banner to a region.
+- Removed the whole file `# ruff: noqa`.
+	- The project's ruff config ignores the star import rules it covered.
+- Sorted `__all__`.
+
+### gap/_types.py
+- Corrected the `NotePersonalPartsTyped` comment.
+	- A raw `type` only compares after `KeepTypeEnum(...)` converts it.
+- Reworded `useDefault` as "If X or not".
+
+### gap/_keep.py
+- Added the space before the colon in the `Parameters` entries.
+- Reworded the boolean parameters as "If X or not".
+- Changed the `NotesPartTypes` comment to a plain comment.
+
+### gap/_calendar.py
+- Added the space before the colon in the `Attributes` entries.
+- Reworded the `CalendarList` summary to name the Google Account.
+
+### gap/_mail.py
+- Added the space before the colon in the `Attributes` entries.
+
+### gap/_enums.py
+- Added the space before the colon in the `Enums` entries.
+
+## Bug fixes for 6.0.0
+- *Claude AI-Assisted*
+- Bumped the version to `6.0.0`.
+
+### gap/services.py
+- Changed `update_event()` to send `events().patch()` with the draft's fields only.
+	- The old body is commented out above the new one.
+- Moved the draft defaults into `create_event()`.
+- Added the window and `max_results` to `get_all_events()`.
+- Removed the `HttpError` handling from `delete_event()`, `delete_note()`, `get_message()` and `get_draft()`.
+	- The old code in `delete_event()`, `get_draft()` and `append_draft()` is commented out above the new code.
+- Narrowed the return types of `get_message()`, `get_draft()` and `append_draft()`.
+- Added `MailService.__init__()` to start `LABELS` empty.
+- Changed `_authorize()` to write the token file with mode 0600.
+- Wrapped a failed fold in `KeepSyncError`.
+- Kept the cold cursor local on a forced resync.
+	- A second resync demand on a cold sync raises instead of looping.
+- Skipped the sync in `__exit__()` when the `with` body raised.
+- Commented out `queue_interval` and `QUEUE_INTERVAL`.
+- Removed the unused `list` converter from `ini_load()`.
+- Updated the three `pip install` hints to `googleapi-python`.
+- Reworded the `sync()` and `KeepSyncError` docstrings.
+- Replaced a local path in the `from_ini()` example.
+
+### gap/_calendar.py
+- Removed the defaults from `EventsDraft.__init__()`.
+- Changed `to_dict()` to send `colorId` as a string.
+- Typed `Events.color_id` as a string.
+
+### gap/_resources.py
+- Added `patch` to `EventsResource`.
+
+### gap/_mail.py
+- Fixed `update_email()` wiping a text and HTML Draft's content.
+	- It reads the `text/plain` part when the top level body is empty.
+- Changed `update_email()` to copy every header of the fetched message.
+	- The old body is commented out above the new one.
+- Added `threadId` to `prepared()`.
+- Removed the unused `_raw_response` attribute.
+
+### gap/_keep.py
+- Fixed `to_dict()` sending cleared or stale `superListItemId`, `parentServerId`, `sortValue` and `baseVersion`.
+- Fixed a moved entry keeping its old `parentServerId`.
+- Changed `KeepItemsPersonal.__setitem__()` to a delete and an insert.
+- Rejected slices in `__setitem__()` and `__delitem__()`.
+- Changed `KeepItemPersonal.update()` to drop deleted entries and move nested or moved ones.
+	- The entry's class follows the move between `KeepItemPersonal` and `KeepSubItemPersonal`.
+- Skipped a part of unknown type in `from_raw()`.
+- Corrected the `on_attach`, `on_detach` and `items` docstrings.
+- Removed the unused `_dirty` field.
+
+### gap/__init__.py
+- Bumped `__version__` and `version_info` to 6.0.0.
+
+### TODO.md
+- Removed the error policy and `queue_interval` items, both done.
+- Kept the backoff item on its own.
+
+## Repo upkeep
+- *Claude AI-Assisted*
+- Renamed the distribution to `googleapi-python`, it still imports as `gap`.
+
+### pyproject.toml
+- Renamed the project to `googleapi-python`.
+- Added the `[tool.land_check]` and `[tool.vulture]` tables.
+- Removed the docstring template from the package data.
+- Removed a stale `docs/extensions` exclude.
+
+### uv.lock
+- Updated the project's name.
+
+### gap/__init__.py
+- Set `__license__` to `GPL-3.0-or-later`.
+- Set `version_info.releaseLevel` to "release", to match the Production/Stable classifier.
+
+### gap/numpy_templates/numpy_overwrite.mustache
+- Removed it, autoDocstring uses neko_devkit's template.
+
+### MANIFEST.in
+- Removed the docstring template.
+
+### .vscode/settings.json
+- Pointed autoDocstring at neko_devkit's `numpy.mustache`.
+
+### build.bash
+- Added a check that the typed tag matches `__version__`.
+- Quoted the variables.
+
+### .github/workflows/build.yml
+- Fixed the build making no wheel for the upload.
+
+### .github/workflows/changelog.yml
+- Removed the template's setup notes.
+
+### .github/scripts/github_user_id.sh
+- Removed a stray first line.
+
+### README.md
+- Updated the install lines and badge for the new name.
+
+### CLAUDE.md
+- Updated the docstring template, `build.bash`, shim and TODO format lines.
+
+### NOTES.md
+- Fixed what it says `build.bash` checks, added `version_info` to the version bump list.
+- Pointed the commit format at the global instructions.
+
+### TODO.md
+- Rewrote it in plain bullets, each item checked against the code.
+
+### ISSUES.md
+- Changed the warnings and notes to GitHub alerts.
+
+### local.py
+- Added the GPL header and a named logger.
+
 # Version - 5.2.0 - [a4014d3](https://github.com/k8thekat/GoogleAPI-python/commit/a4014d3)
 ## Release notes
 - `KeepBasePersonal.sort_value` reads and sets a part's position. A new value is sent on the next `KeepServicePersonal.sync()`.
