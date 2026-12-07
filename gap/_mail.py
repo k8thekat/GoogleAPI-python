@@ -80,9 +80,9 @@ class MailMessageHeader:
 
     Attributes
     -----------
-    name: :class:`str`
+    name : :class:`str`
         The header name before the `:` separator, e.g. "To".
-    value: :class:`str`
+    value : :class:`str`
         The header value after the `:` separator, e.g. "someuser@example.com".
 
     """

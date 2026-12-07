@@ -76,9 +76,9 @@ class EventTransparencyEnum(StrEnum):
 
     Enums
     ------
-    opaque: str
+    opaque : str
         The Event blocks time. Equivalent to "Show me as: Busy" in the Calendar UI.
-    transparent: str
+    transparent : str
         The Event does not block time. Equivalent to "Show me as: Available".
 
     """
@@ -95,13 +95,13 @@ class KeepTypeEnum(StrEnum):
 
     Enums
     ------
-    note: str
+    note : str
         A plain text note. Always top level.
-    checklist: str
+    checklist : str
         A note that owns items. Always top level.
-    item: str
+    item : str
         An entry belonging to a checklist, or to another item when nested.
-    blob: str
+    blob : str
         An image, drawing or audio attachment.
 
     """
@@ -126,13 +126,13 @@ class MailFormatEnum(StrEnum):
 
     Enums
     ------
-    minimal: str
+    minimal : str
         Metadata and labels only, no body.
-    full: str
+    full : str
         The parsed payload including headers and body parts.
-    raw: str
+    raw : str
         The entire message base64url encoded in the `raw` field.
-    metadata: str
+    metadata : str
         Headers and labels only.
 
     """

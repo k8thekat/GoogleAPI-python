@@ -44,7 +44,7 @@ LOGGER: logging.Logger = logging.getLogger(__name__)
 
 
 class CalendarList:
-    """A single Calendar entry on the user's calendar list.
+    """A single Calendar entry on the Google Account's calendar list.
 
     https://developers.google.com/calendar/api/v3/reference/calendarList
 
@@ -88,7 +88,7 @@ class CalendarListEntry:
 
     Attributes
     -----------
-    events: list[:class:`CalendarList`]
+    events : list[:class:`CalendarList`]
         The calendars from the response `items` array.
 
     """
@@ -232,7 +232,7 @@ class EventsList:
 
     Attributes
     -----------
-    events: list[:class:`Events`]
+    events : list[:class:`Events`]
         The Events from the response `items` array.
 
     """

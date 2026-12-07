@@ -386,18 +386,18 @@ class KeepBasePersonal(metaclass=_KeepPartMeta):
 
     Parameters
     -----------
-    id: :class:`str`
+    id : :class:`str`
         The client generated identifier. Stable for the part's whole life.
-    type: :class:`KeepTypeEnum`
+    type : :class:`KeepTypeEnum`
         Which kind of part this is.
-    _service: :class:`KeepServicePersonal`
+    _service : :class:`KeepServicePersonal`
         The service this part belongs to. Required, it is how the part registers itself
         and how it queues its own edits.
-    _parent_id: :class:`str`
+    _parent_id : :class:`str`
         The owning part's id, or "root" for a top level note.
-    text: :class:`str`, optional
+    text : :class:`str`, optional
         The body, by default "". It lives at this level because an item has text too.
-    timestamps: dict[:class:`str`, :class:`str`], optional
+    timestamps : dict[:class:`str`, :class:`str`], optional
         The wire's timestamp block, kept as sent. See :meth:`trash` and :meth:`delete`.
 
     """
@@ -624,15 +624,15 @@ class KeepNotePersonal(KeepBasePersonal):
 
     Parameters
     -----------
-    title: :class:`str`, optional
+    title : :class:`str`, optional
         The note's heading, by default "".
-    color: :class:`str`, optional
+    color : :class:`str`, optional
         The swatch name, by default "DEFAULT".
-    pinned: :class:`bool`, optional
-        Whether the note sits pinned above the rest, by default False.
-    archived: :class:`bool`, optional
-        Whether the note is archived out of the main view, by default False.
-    label_ids: list[dict[:class:`str`, :class:`str`]], optional
+    pinned : :class:`bool`, optional
+        If the note sits pinned above the other notes or not, by default False.
+    archived : :class:`bool`, optional
+        If the note is archived out of the main view or not, by default False.
+    label_ids : list[dict[:class:`str`, :class:`str`]], optional
         The attached labels as `{"labelId": ..., "deleted": ...}` pairs.
         Removed labels keep a `deleted` timestamp tombstone, never rebuild this wholesale.
 
@@ -683,9 +683,9 @@ class KeepItemPersonal(KeepBasePersonal):
 
     Parameters
     -----------
-    checked: :class:`bool`, optional
-        Whether the entry is ticked, by default False.
-    sub_items: :class:`KeepItemsPersonal`, optional
+    checked : :class:`bool`, optional
+        If the entry is ticked or not, by default False.
+    sub_items : :class:`KeepItemsPersonal`, optional
         Entries nested beneath this one, wired by the service. Keep supports a single
         level of nesting, so this stays empty on a :class:`KeepSubItemPersonal`.
 
@@ -812,7 +812,7 @@ class KeepChecklistPersonal(KeepNotePersonal):
 
     Parameters
     -----------
-    items: :class:`KeepItemsPersonal`, optional
+    items : :class:`KeepItemsPersonal`, optional
         The top level entries, in the order Keep sent them, then the order they were added. Attach through
         this collection, never by mutating an underlying list.
         - :attr:`~KeepBasePersonal.sort_value` holds the order the Keep app shows.
@@ -942,8 +942,8 @@ class KeepChecklistPersonal(KeepNotePersonal):
         return item
 
 
-#: Any one of the four consumer Keep parts, for callers that want to narrow on the
-#: concrete type. The service's own plumbing is typed against `KeepBasePersonal`, a
-#: union cannot accept `Self` from inside the base class, which is where registration
-#: happens.
+# Any one of the four consumer Keep parts, for callers that want to narrow on the
+# concrete type. The service's own plumbing is typed against `KeepBasePersonal`, because a
+# union cannot accept `Self` from inside the base class, which is where registration
+# happens.
 NotesPartTypes = Union[KeepNotePersonal, KeepChecklistPersonal, KeepItemPersonal, KeepSubItemPersonal]

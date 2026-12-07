@@ -19,18 +19,13 @@ Software Foundation, 51 Franklin Street - Fifth Floor, Boston, MA
 
 """
 
-# ---------------------------------------------------------------------------
-# Re-export hub.
-#
+from __future__ import annotations
+
+# region --- Re-export hub ---
 # The models, Resource shims and utility functions used to live here. They are now
 # split across `_utils.py`, `_resources.py`, `_calendar.py`, `_mail.py` and `_keep.py`.
 # This file re-exports every public name so existing code that imports from
 # `gap.modules` continues to work unchanged.
-# ---------------------------------------------------------------------------
-# ruff: noqa
-
-from __future__ import annotations
-
 from ._calendar import *
 from ._keep import *
 from ._mail import *
@@ -38,37 +33,14 @@ from ._resources import *
 from ._utils import *
 
 __all__ = (
-    # _utils
-    "to_camel_case",
-    "to_snake_case",
-    # _resources
-    "CalendarListResource",
-    "CalendarResource",
-    "EventsResource",
-    "KeepNotesResource",
-    "KeepResource",
-    "MailDraftsResource",
-    "MailLabelsResource",
-    "MailMessagesResource",
-    "MailUserResource",
-    "MailUsersResource",
-    # _calendar
     "CalendarList",
     "CalendarListEntry",
+    "CalendarListResource",
+    "CalendarResource",
     "Events",
     "EventsDraft",
     "EventsList",
-    # _mail
-    "MailDraft",
-    "MailDraftList",
-    "MailMessage",
-    "MailMessageBody",
-    "MailMessageHeader",
-    "MailMessageList",
-    "MailMessagePart",
-    "MailUserLabel",
-    "MailUserProfile",
-    # _keep
+    "EventsResource",
     "KeepBasePersonal",
     "KeepChecklistPersonal",
     "KeepItemPersonal",
@@ -77,7 +49,26 @@ __all__ = (
     "KeepNoteDraft",
     "KeepNoteList",
     "KeepNotePersonal",
+    "KeepNotesResource",
+    "KeepResource",
     "KeepSubItemPersonal",
+    "MailDraft",
+    "MailDraftList",
+    "MailDraftsResource",
+    "MailLabelsResource",
+    "MailMessage",
+    "MailMessageBody",
+    "MailMessageHeader",
+    "MailMessageList",
+    "MailMessagePart",
+    "MailMessagesResource",
+    "MailUserLabel",
+    "MailUserProfile",
+    "MailUserResource",
+    "MailUsersResource",
     "NotesPartTypes",
     "keep_now",
+    "to_camel_case",
+    "to_snake_case",
 )
+# endregion

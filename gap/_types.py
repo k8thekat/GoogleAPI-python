@@ -110,7 +110,7 @@ class RemindersTyped(TypedDict, total=False):
     Notes
     ------
     useDefault:
-        Whether the Calendar's default reminders apply to this Event.
+        If the Calendar's default reminders apply to this Event or not.
     overrides:
         Event specific reminders. Maximum of 5, and only read when `useDefault` is False.
 
@@ -351,8 +351,9 @@ class BlobPersonalTyped(NotePersonalPartTyped, total=False):
     blob: dict[str, Any]
 
 
-#: One entry of the `nodes` array. Discriminated on `type`, so `raw["type"] is
-#: KeepTypeEnum.item` narrows to `ItemPersonalTyped` with no cast.
+# One entry of the `nodes` array, told apart by its `type`.
+# A raw payload holds `type` as a plain string, so `raw["type"] is KeepTypeEnum.item` is always False.
+# Convert it first, `KeepTypeEnum(raw["type"]) is KeepTypeEnum.item` works.
 NotePersonalPartsTyped = Union[NotePersonalTyped, ItemPersonalTyped, BlobPersonalTyped]
 
 

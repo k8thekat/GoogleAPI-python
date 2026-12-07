@@ -48,16 +48,11 @@ from google.oauth2.credentials import Credentials as Credentials_oa
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 
+from ._calendar import CalendarList, CalendarListEntry, Events, EventsDraft, EventsList
 from ._enums import CalendarColorEnum, EventTypeEnum, KeepTypeEnum, MailFormatEnum
-from ._keep import KEEP_EPOCH, KEEP_NODE_SETTINGS
-from ._types import CalendarID
-from .modules import (
-    CalendarList,
-    CalendarListEntry,
-    CalendarResource,
-    Events,
-    EventsDraft,
-    EventsList,
+from ._keep import (
+    KEEP_EPOCH,
+    KEEP_NODE_SETTINGS,
     KeepBasePersonal,
     KeepChecklistPersonal,
     KeepItemsPersonal,
@@ -65,23 +60,18 @@ from .modules import (
     KeepNoteDraft,
     KeepNoteList,
     KeepNotePersonal,
-    KeepResource,
     KeepSubItemPersonal,
-    MailDraft,
-    MailDraftList,
-    MailMessage,
-    MailMessageList,
-    MailUserLabel,
-    MailUserProfile,
-    MailUserResource,
     keep_now,
 )
+from ._mail import MailDraft, MailDraftList, MailMessage, MailMessageList, MailUserLabel, MailUserProfile
+from ._types import CalendarID
 
 if TYPE_CHECKING:
     from google.auth.external_account_authorized_user import Credentials
     from googleapiclient.http import HttpRequest
 
     from ._enums import LocalTimeZoneEnum
+    from ._resources import CalendarResource, KeepResource, MailUserResource
     from ._types import EventsDraftTyped, LabelID, NotePersonalPartsTyped, NotePersonalResponse
 
 __all__ = (
@@ -310,37 +300,21 @@ class GoogleService:
 
         return cls(token_path=resolve_ini_path(file=file, value=token_path))
 
-    def _find_secret(self) -> Path:
-        """Locate the OAuth client secret inside our `token_path`.
-
-        Returns
-        --------
-        :class:`Path`
-            The first secret file from `secret_names` that exists.
-
-        Raises
-        -------
-        :exc:`FileNotFoundError`
-            If none of the candidate names exist.
-
-        """
-        for name in self.secret_names:
-            secret: Path = self.token_path.joinpath(name)
-            if secret.exists():
-                return secret
-
-        raise FileNotFoundError(f"Unable to find a client secret in {self.token_path}. Expected one of: {', '.join(self.secret_names)}")
-
     def _authorize(self) -> Union[Credentials_oa, Credentials]:
         """Load, refresh or acquire the credentials for this service.
 
-        The token file caches the user's access and refresh tokens and is written
+        The token file caches the account's access and refresh tokens and is written
         automatically once the authorization flow completes the first time.
 
         Returns
         --------
         :class:`Credentials_oa` | :class:`Credentials`
             Valid credentials for our `SCOPES`.
+
+        Raises
+        -------
+        :exc:`FileNotFoundError`
+            If the browser login is needed and no name in `secret_names` exists in `token_path`.
 
         """
         token_file: Path = self.token_path.joinpath(self.token_name)
@@ -352,25 +326,39 @@ class GoogleService:
         if creds is not None and creds.valid:
             return creds
 
-        # A stale token we can renew without bothering the user.
+        # A stale token we can renew without bothering the account's owner.
         if creds is not None and creds.expired and creds.refresh_token:
             LOGGER.info("<%s> | Refreshing the expired token at %s.", type(self).__name__, token_file)
             try:
                 creds.refresh(request=Request())
             except RefreshError as e:
                 # Revoked, or cached against a different set of SCOPES than we now ask for.
-                # Google rejects the renewal either way. Fall through to the browser
-                # rather than making the user work out that the token file needs deleting.
+                # Google rejects the renewal either way. Fall through to the browser login,
+                # so the account's owner doesn't have to work out that the token file needs deleting.
                 LOGGER.warning("<%s> | Could not renew %s, re-authorizing. | %s", type(self).__name__, token_file, e)
                 creds = None
         else:
             creds = None
 
         if creds is None:
-            # No usable token, send the user through the browser login.
+            # No usable token, send the account's owner through the browser login.
             LOGGER.info("<%s> | No valid token found, starting the local authorization flow.", type(self).__name__)
+
+            # The first name in `secret_names` that exists in `token_path` wins.
+            secret: Union[Path, None] = None
+            for name in self.secret_names:
+                candidate: Path = self.token_path.joinpath(name)
+                if candidate.exists():
+                    secret = candidate
+                    break
+
+            if secret is None:
+                raise FileNotFoundError(
+                    f"Unable to find a client secret in {self.token_path}. Expected one of: {', '.join(self.secret_names)}",
+                )
+
             flow: InstalledAppFlow = InstalledAppFlow.from_client_secrets_file(
-                client_secrets_file=str(self._find_secret()),
+                client_secrets_file=str(secret),
                 scopes=self.SCOPES,
             )
             creds = flow.run_local_server(port=0)
@@ -398,7 +386,7 @@ class CalendarService(GoogleService):
 
     Attributes
     -----------
-    calendars: list[:class:`CalendarID`]
+    calendars : list[:class:`CalendarID`]
         The Calendars this service knows about. Empty unless the service was built with
         `from_ini()`; see `resolve_calendar()` and `get_all_events()`.
 
@@ -789,7 +777,7 @@ class MailService(GoogleService):
 
     Parameters
     -----------
-    token_path: :class:`Path`
+    token_path : :class:`Path`
         The directory holding your `client_secret.json`.
 
     Attributes
@@ -893,7 +881,7 @@ class MailService(GoogleService):
         page_token : :class:`str` | None, optional
             The `nextPageToken` of a previous call, by default None for the first page.
         include_spam_trash : :class:`bool`, optional
-            Whether to search SPAM and TRASH as well, by default False.
+            If the search includes SPAM and TRASH or not, by default False.
         user_id : :class:`str`, optional
             The ID of the Google Account, by default "me".
 
@@ -1058,7 +1046,7 @@ class MailService(GoogleService):
             If the API refuses the request, eg. no Draft has that ID.
 
         """
-        # Draft IDs are prefixed with "r"; a message ID here would 404 confusingly.
+        # Draft IDs start with "r". A message ID here would get a confusing 404.
         if not message_id.startswith("r"):
             raise ValueError(f"Your message_id is not of the right type, it will start with an 'r'. | Value: {message_id}")
 
@@ -1153,7 +1141,7 @@ class KeepService(GoogleService):
 
     Parameters
     -----------
-    token_path: :class:`Path`
+    token_path : :class:`Path`
         The directory holding your `client_secret.json`.
 
     Notes
@@ -1269,7 +1257,7 @@ class KeepService(GoogleService):
 # * The only endpoint. Every operation is a delta exchange against it.
 KEEP_CHANGES_URL: str = "https://www.googleapis.com/notes/v1/changes"
 
-#: The `parentId` a top level note carries.
+# The `parentId` a top level note carries.
 KEEP_ROOT: str = "root"
 
 # * What the Android Keep client identifies itself as when minting an access token.
@@ -1315,7 +1303,7 @@ class KeepServicePersonal:
 
     """
 
-    # #: Seconds between edit queue flushes. Mutable per instance.
+    # # Seconds between edit queue flushes. Mutable per instance.
     # QUEUE_INTERVAL: ClassVar[float] = 1.0
 
     # def __init__(self, email: str, master_token: str, queue_interval: Union[float, None] = None) -> None:
@@ -1559,7 +1547,7 @@ class KeepServicePersonal:
             If the response can't be folded into the graph. The graph can be partly updated.
 
         """
-        # * Edits ride the first request only; later pages are pure reads.
+        # * Edits go out with the first request only. Later pages are reads.
         outbound: list[dict[str, Any]] = [part.to_dict() for part in self._queued.values()]
         pages: list[NotePersonalPartsTyped] = []
         # * Local cursor until the whole exchange succeeds.
@@ -1569,7 +1557,7 @@ class KeepServicePersonal:
             try:
                 response: NotePersonalResponse = self._post(nodes=outbound, version=version, **params)
             except Exception as e:
-                LOGGER.warning("<%s.sync> | Exchange failed; graph and queue untouched. | %s", type(self).__name__, self.email, exc_info=e)
+                LOGGER.warning("<%s.sync> | Exchange failed. Graph and queue untouched. | %s", type(self).__name__, self.email, exc_info=e)
                 raise KeepSyncError(f"Sync failed for {self.email}.") from e
 
             outbound = []
@@ -1581,7 +1569,7 @@ class KeepServicePersonal:
 
                 # ! Cursor unusable, restart cold. Pending edits go out again on the cold request.
                 #   The cursor stays local, a failed retry leaves `version` as it was.
-                LOGGER.warning("<%s.sync> | Full resync demanded; restarting cold. | %s", type(self).__name__, self.email)
+                LOGGER.warning("<%s.sync> | Full resync demanded. Restarting cold. | %s", type(self).__name__, self.email)
                 outbound = [part.to_dict() for part in self._queued.values()]
                 pages = []
                 version = None
@@ -1625,7 +1613,21 @@ class KeepServicePersonal:
         if self._access_token is None:
             self._refresh_access_token()
 
-        payload: dict[str, Any] = self._build_payload(nodes=nodes, version=version)
+        # The `changes` request envelope.
+        payload: dict[str, Any] = {
+            "nodes": nodes,
+            "clientTimestamp": keep_now(),
+            "requestHeader": {
+                "clientSessionId": self._session_id,
+                "clientPlatform": "ANDROID",
+                "clientVersion": {"major": "9", "minor": "9", "build": "9", "revision": "9"},
+                "capabilities": [{"type": capability} for capability in CAPABILITIES],
+            },
+        }
+        # Omitted entirely on a cold start. An absent key is not the same as a null one.
+        if version is not None:
+            payload["targetVersion"] = version
+
         response: requests.Response = requests.post(KEEP_CHANGES_URL, json=payload, headers=self._headers(), **params)  # noqa: S113
 
         # * One retry for an expired token only.
@@ -1666,23 +1668,6 @@ class KeepServicePersonal:
         if token is None:
             raise KeepSyncError(f"No access token in the auth response for {self.email}. | {response}")
         self._access_token = token
-
-    def _build_payload(self, nodes: list[dict[str, Any]], version: Union[str, None]) -> dict[str, Any]:
-        """Build the `changes` request envelope."""
-        payload: dict[str, Any] = {
-            "nodes": nodes,
-            "clientTimestamp": keep_now(),
-            "requestHeader": {
-                "clientSessionId": self._session_id,
-                "clientPlatform": "ANDROID",
-                "clientVersion": {"major": "9", "minor": "9", "build": "9", "revision": "9"},
-                "capabilities": [{"type": capability} for capability in CAPABILITIES],
-            },
-        }
-        # Omitted entirely on a cold start. An absent key is not the same as a null one.
-        if version is not None:
-            payload["targetVersion"] = version
-        return payload
 
     # * Building.
     def pending_children(self, parent_id: str) -> list[NotePersonalPartsTyped]:
@@ -1726,18 +1711,22 @@ class KeepServicePersonal:
         for raw in self._pending.values():
             if raw.get("parentId") == KEEP_ROOT:
                 continue
+
             existing: Union[KeepBasePersonal, None] = self._parts.get(raw["id"])
             if existing is not None:
                 existing.update(raw=raw)
                 continue
+
             owner: Union[KeepBasePersonal, None] = self._parts.get(raw.get("superListItemId") or raw.get("parentId", ""))
             if owner is None:
-                LOGGER.debug("<%s._update_orphans> | Discarding %s; no owner found.", type(self).__name__, raw["id"])
+                LOGGER.debug("<%s._update_orphans> | Discarding %s because no owner was found.", type(self).__name__, raw["id"])
                 self._parts.pop(raw["id"], None)
                 continue
+
             child: Union[KeepBasePersonal, None] = KeepBasePersonal.from_raw(raw=raw, service=self)
             if child is None:
                 continue
+
             collection: Union[KeepItemsPersonal[Any], None] = getattr(
                 owner,
                 "sub_items" if isinstance(child, KeepSubItemPersonal) else "items",
