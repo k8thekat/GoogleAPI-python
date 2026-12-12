@@ -2,7 +2,7 @@
 
 ---
 
-A typed Python wrapper around Google's API client libraries, giving you Calendar, Gmail and Keep behind a consistent, Pythonic interface instead of raw `googleapiclient` dicts.
+A typed Python wrapper around Google's API client libraries, giving you Calendar, Gmail, Keep and Sheets behind a consistent, Pythonic interface instead of raw `googleapiclient` dicts.
 
 ![Version](https://img.shields.io/pypi/v/googleapi-python?label=PyPI)
 
@@ -42,13 +42,37 @@ The package installs as `googleapi-python` and imports as `gap`.
 
 Every service needs an OAuth2 client secret from the [Google Cloud Console](https://console.cloud.google.com/apis/credentials).
 
-1. Create a project and enable the API you want (Calendar, Gmail and/or Keep).
+1. Create a project and enable the API you want (Calendar, Gmail, Keep and/or Sheets).
 2. Create an **OAuth client ID** of type *Desktop app* and download the JSON.
 3. Save it as `client_secret.json` in a directory of your choosing. That directory is your `token_path`.
 
 On first run the wrapper opens a browser for you to authorize, then caches the token
-next to your secret (`calendar_token.json`, `mail_token.json`, `keep_token.json`).
+next to your secret (`calendar_token.json`, `mail_token.json`, `keep_token.json`, `sheets_token.json`).
 Those token files are per-service because each one carries different scopes.
+
+### Signing in on a remote machine
+
+On a server you reach over SSH there's no browser for that first sign-in. `sign_in()` prints a link and waits in the
+terminal instead:
+
+```python
+from pathlib import Path
+
+from gap import SheetsService
+
+sheets = SheetsService.sign_in(token_path=Path("~/.config/gap").expanduser())
+```
+
+1. Open the printed link in a browser on any computer, sign in and approve.
+2. Google sends the browser to `localhost:8765`, which fails to load on that computer.
+3. Copy the address from the address bar, paste it in the terminal and press Enter. The token is saved in `token_path`.
+
+To skip the copy and paste, first run the printed command on the browser's computer, eg.
+`ssh -L 8765:localhost:8765 you@server`. The tunnel carries the page to the server, the page says you're signed in,
+and pressing Enter in the terminal finishes.
+
+From then on, building the service reuses the token with no browser. All the services have `sign_in()`, and `port` picks a
+port other than 8765.
 
 > ⚠️ Keep `client_secret.json` and every `*_token.json` out of version control.
 
@@ -121,6 +145,7 @@ directly if you want the pairs without a service attached.
 | `MailService` | Gmail v1 | `gmail.readonly` + `gmail.compose` |
 | `KeepService` | Keep v1 | `https://www.googleapis.com/auth/keep` |
 | `KeepServicePersonal` | Private Android endpoint | Master-token auth via `gpsoauth` |
+| `SheetsService` | Sheets v4 | `https://www.googleapis.com/auth/drive.file` |
 
 > ⚠️ `KeepService` talks to the **official** Keep API, which is a Google Workspace
 > service. It will not authorize a personal Gmail account, and `list_notes()` only
@@ -240,6 +265,52 @@ A master token comes from a one time `oauth_token`. Sign in at https://accounts.
 ```python
 token = KeepServicePersonal.exchange_token(email="you@gmail.com", oauth_token="oauth2_4/...")["Token"]
 ```
+
+## Sheets
+
+Create a spreadsheet, write a header and some rows, then bold and freeze the header:
+
+```python
+from pathlib import Path
+
+from gap import SheetsService
+
+sheets = SheetsService(token_path=Path(__file__).parent)
+
+spreadsheet = sheets.create_spreadsheet(title="Groceries", tab_titles=["Shopping"])
+tab = spreadsheet.tabs[0]
+
+sheets.update_values(tab=tab, rows=[["Item", "Count"], ["Milk", 2], ["Eggs", 12]])
+sheets.format_header(tab=tab)
+sheets.fit_columns(tab=tab)
+print(spreadsheet.spreadsheet_url)
+
+# Add rows below the last filled row, then read the whole tab back.
+sheets.append_values(tab=tab, rows=[["Bread", 1]])
+for row in sheets.get_values(tab=tab):
+    print(row)
+```
+
+Each tab carries its spreadsheet's ID, and the methods take just the tab. `cells` names cells inside it in A1
+notation, eg. `cells="A2:C"`, and gap adds the quoted tab name. For an existing spreadsheet, find the tab
+by name:
+
+```python
+tab = sheets.get_spreadsheet(spreadsheet_id="1abc...").find_tab("Shopping")
+```
+
+Values are written as if you typed them, so `"=SUM(B2:B4)"` becomes a formula. Pass
+`value_input=SheetsValueInputEnum.raw` to store each value exactly as sent.
+
+`get_values()` reads numbers and checkboxes as real values, eg. `60` and `True`, and rows index like a list
+(`rows[0]` is the first row). To change rows and write them back, read them with
+`value_render=SheetsValueRenderEnum.formula`. A formula then reads as `"=SUM(B2:B4)"` instead of its result,
+and writing the rows back keeps it.
+
+> ⚠️ `SheetsService` uses the `drive.file` scope, which only reaches the spreadsheets it created.
+> To reach every spreadsheet on your account, set
+> `SheetsService.SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]` before building the service,
+> delete `sheets_token.json` and sign in again.
 
 # Credits
 

@@ -34,6 +34,8 @@ __all__ = (
     "MailLabelListVisibilityEnum",
     "MailMessageListVisibilityEnum",
     "MailTypeEnum",
+    "SheetsValueInputEnum",
+    "SheetsValueRenderEnum",
 )
 
 
@@ -193,3 +195,48 @@ class MailLabelColorEnum(StrEnum):
     white = "#ffffff"
     pumpkin_orange = "#aa8831"
     light_blue = "#6d9eeb"
+
+
+class SheetsValueInputEnum(StrEnum):
+    """How Google Sheets reads the values written to a range.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/ValueInputOption
+
+    Enums
+    -----
+    raw : str
+        The values are stored exactly as sent. "=SUM(A1:A3)" stays text.
+    user_entered : str
+        The values are read as if typed into the spreadsheet.
+        - "=SUM(A1:A3)" becomes a formula.
+        - "2026-12-06" becomes a date.
+
+    """
+
+    raw = "RAW"
+    user_entered = "USER_ENTERED"
+
+
+class SheetsValueRenderEnum(StrEnum):
+    """How Google Sheets returns the values read from a range.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/ValueRenderOption
+
+    A date reads as the text the spreadsheet shows, whichever option is used, eg. "12/11/2025".
+
+    Enums
+    -----
+    unformatted : str
+        Each cell's value, eg. 60 and True for a price and a checkbox.
+        - A formula reads as its result, eg. 80 for "=SUM(C2:C4)".
+    formatted : str
+        Each cell as the text the spreadsheet shows, eg. "$60.00" and "TRUE".
+    formula : str
+        Each cell's value, with a formula read as the formula itself, eg. "=SUM(C2:C4)".
+        - Rows read this way write back through `update_values()` with nothing lost.
+
+    """
+
+    unformatted = "UNFORMATTED_VALUE"
+    formatted = "FORMATTED_VALUE"
+    formula = "FORMULA"

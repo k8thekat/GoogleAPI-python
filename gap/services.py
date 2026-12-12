@@ -21,12 +21,17 @@ Software Foundation, 51 Franklin Street - Fifth Floor, Boston, MA
 
 from __future__ import annotations
 
+import getpass
 import importlib
 import json
 import logging
+import socket
+import sys
+import threading
 from configparser import ConfigParser
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from random import randrange
 from typing import TYPE_CHECKING, Any, ClassVar, Self, Union
@@ -47,9 +52,10 @@ from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials as Credentials_oa
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
+from oauthlib.oauth2.rfc6749.errors import MismatchingStateError
 
 from ._calendar import CalendarList, CalendarListEntry, Events, EventsDraft, EventsList
-from ._enums import CalendarColorEnum, EventTypeEnum, KeepTypeEnum, MailFormatEnum
+from ._enums import CalendarColorEnum, EventTypeEnum, KeepTypeEnum, MailFormatEnum, SheetsValueInputEnum, SheetsValueRenderEnum
 from ._keep import (
     KEEP_EPOCH,
     KEEP_NODE_SETTINGS,
@@ -64,15 +70,29 @@ from ._keep import (
     keep_now,
 )
 from ._mail import MailDraft, MailDraftList, MailMessage, MailMessageList, MailUserLabel, MailUserProfile
+from ._sheets import Spreadsheet, SpreadsheetTab, SpreadsheetUpdate, SpreadsheetValues
 from ._types import CalendarID
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from google.auth.external_account_authorized_user import Credentials
     from googleapiclient.http import HttpRequest
 
     from ._enums import LocalTimeZoneEnum
-    from ._resources import CalendarResource, KeepResource, MailUserResource
-    from ._types import EventsDraftTyped, LabelID, NotePersonalPartsTyped, NotePersonalResponse
+    from ._resources import CalendarResource, KeepResource, MailUserResource, SheetsResource
+    from ._types import (
+        AddSheetResponseTyped,
+        BatchUpdateSpreadsheetRequestTyped,
+        BatchUpdateSpreadsheetResponseTyped,
+        EventsDraftTyped,
+        LabelID,
+        NotePersonalPartsTyped,
+        NotePersonalResponse,
+        SheetsRequestTyped,
+        SpreadsheetTyped,
+        ValueRangeTyped,
+    )
 
 __all__ = (
     "CalendarService",
@@ -81,6 +101,7 @@ __all__ = (
     "KeepServicePersonal",
     "KeepSyncError",
     "MailService",
+    "SheetsService",
     "ini_load",
     "ini_load_calendars",
     "resolve_ini_path",
@@ -203,6 +224,39 @@ def ini_load_calendars(file: Path, section: str = INI_CALENDAR_SECTION) -> list[
         return []
 
     return [CalendarID(name=name, id=calendar_id) for name, calendar_id in settings.items(section=section)]
+
+
+class _RedirectServer(HTTPServer):
+    """Waits on `localhost` for Google's redirect during :meth:`GoogleService.sign_in`."""
+
+    # On Windows, address reuse lets another program bind the same port, so it's on only elsewhere.
+    # Elsewhere it lets a second sign-in reuse the port straight after the first.
+    allow_reuse_address: bool = sys.platform != "win32"
+    redirect_path: str | None = None
+    received: threading.Event
+
+    def __init__(self, port: int) -> None:
+        super().__init__(("localhost", port), _RedirectHandler)
+        self.received = threading.Event()
+
+
+class _RedirectHandler(BaseHTTPRequestHandler):
+    """Stores the path of the redirect and tells the browser to go back to the terminal."""
+
+    def do_GET(self) -> None:
+        # The browser may also ask for eg. `/favicon.ico`, which carries no sign-in.
+        if isinstance(self.server, _RedirectServer) and ("code=" in self.path or "error=" in self.path):
+            self.server.redirect_path = self.path
+            self.server.received.set()
+        body: bytes = b"Signed in. Go back to the terminal and press Enter."
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - The base class names it `format`.
+        LOGGER.debug(format, *args)
 
 
 class GoogleService:
@@ -344,33 +398,141 @@ class GoogleService:
             # No usable token, send the account's owner through the browser login.
             LOGGER.info("<%s> | No valid token found, starting the local authorization flow.", type(self).__name__)
 
-            # The first name in `secret_names` that exists in `token_path` wins.
-            secret: Union[Path, None] = None
-            for name in self.secret_names:
-                candidate: Path = self.token_path.joinpath(name)
-                if candidate.exists():
-                    secret = candidate
-                    break
-
-            if secret is None:
-                raise FileNotFoundError(
-                    f"Unable to find a client secret in {self.token_path}. Expected one of: {', '.join(self.secret_names)}",
-                )
-
             flow: InstalledAppFlow = InstalledAppFlow.from_client_secrets_file(
-                client_secrets_file=str(secret),
+                client_secrets_file=str(self._client_secret(token_path=self.token_path)),
                 scopes=self.SCOPES,
             )
             creds = flow.run_local_server(port=0)
 
         # Cache whatever we ended up with for the next run.
-        # The token file holds a refresh token. We keep it readable by its owner only.
+        self._save_token(token_path=self.token_path, creds=creds)
+        return creds
+
+    @classmethod
+    def _client_secret(cls, token_path: Path) -> Path:
+        """The first file in `secret_names` that exists in `token_path`.
+
+        Raises
+        ------
+        :exc:`FileNotFoundError`
+            If no name in `secret_names` exists in `token_path`.
+
+        """
+        for name in cls.secret_names:
+            candidate: Path = token_path.joinpath(name)
+            if candidate.exists():
+                return candidate
+
+        raise FileNotFoundError(f"Unable to find a client secret in {token_path}. Expected one of: {', '.join(cls.secret_names)}")
+
+    @classmethod
+    def _save_token(cls, token_path: Path, creds: Union[Credentials_oa, Credentials]) -> None:
+        """Write the credentials to `token_name` in `token_path`, readable by its owner only."""
+        token_file: Path = token_path.joinpath(cls.token_name)
+        # The token file holds a refresh token.
         # `touch` sets the mode on a new file, `chmod` fixes a file an older version wrote.
         token_file.touch(mode=0o600, exist_ok=True)
         token_file.chmod(mode=0o600)
         with token_file.open(mode="w") as token:
             token.write(creds.to_json())
-        return creds
+
+    @classmethod
+    def sign_in(cls, token_path: Path, *, port: int = 8765) -> Self:
+        """Sign in once on a machine without a browser, eg. a server you reach over SSH, then build the service.
+
+        Prints a sign-in link and waits in the terminal.
+        1. Open the link in a browser on any computer, sign in and approve.
+        2. Google sends the browser to `localhost` on `port`. On another computer that page fails to load.
+        3. Copy the address from the browser's address bar and paste it in the terminal.
+
+        With the printed `ssh -L` command open on the browser's computer, the tunnel carries the page to this machine
+        instead. The page says you're signed in, and pressing Enter in the terminal finishes the sign-in.
+
+        The token is saved to `token_path`, and building the service later reuses it with no browser.
+        Running :meth:`sign_in` again replaces the token, eg. after a change to `SCOPES`.
+
+        Parameters
+        ----------
+        token_path : :class:`Path`
+            The directory holding your `client_secret.json`. The token is saved there.
+        port : :class:`int`, optional
+            The port Google sends the browser to, and the one the `ssh -L` command forwards, by default 8765.
+
+        Returns
+        -------
+        :class:`Self`
+            The service, built with the new token.
+
+        Raises
+        ------
+        :exc:`NotADirectoryError`
+            If `token_path` is not an existing directory.
+        :exc:`FileNotFoundError`
+            If no name in `secret_names` exists in `token_path`.
+        :exc:`OSError`
+            If `port` is already in use on this machine.
+        :exc:`oauthlib.oauth2.rfc6749.errors.OAuth2Error`
+            If you deny access, or Google refuses the code in the address.
+
+        """
+        if not token_path.is_dir():
+            raise NotADirectoryError(f"`token_path` must be an existing directory. | Value: {token_path}")
+
+        flow: InstalledAppFlow = InstalledAppFlow.from_client_secrets_file(
+            client_secrets_file=str(cls._client_secret(token_path=token_path)),
+            scopes=cls.SCOPES,
+        )
+        redirect: str = f"http://localhost:{port}/"
+        flow.redirect_uri = redirect
+        link, _ = flow.authorization_url()
+
+        server: _RedirectServer = _RedirectServer(port=port)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        ask: str = "Paste the address here, or press Enter once the browser says you're signed in: "
+        # The sign-in waits on someone at the terminal, so the instructions are the `input()` prompts.
+        prompt: str = (
+            f"Open this link in a browser, sign in and approve:\n{link}\n\n"
+            f"Google then sends that browser to {redirect}\n"
+            "- On another computer that page fails to load. Copy its address from the address bar and paste it here.\n"
+            f"- Or first run `ssh -L {port}:localhost:{port} {getpass.getuser()}@{socket.gethostname()}` on that computer "
+            "(use this machine's address if the name doesn't resolve), and the page says you're signed in.\n\n"
+            f"{ask}"
+        )
+        try:
+            while True:
+                try:
+                    pasted: str = input(prompt).strip()
+                except EOFError:
+                    # No terminal to paste into, so only the tunnel or a browser on this machine can finish it.
+                    server.received.wait()
+                    pasted = ""
+
+                if pasted:
+                    address: str = pasted
+                elif server.redirect_path is not None:
+                    address = f"http://localhost:{port}{server.redirect_path}"
+                else:
+                    prompt = f"The browser hasn't reached this machine yet.\n{ask}"
+                    continue
+
+                if "code=" not in address and "error=" not in address:
+                    prompt = f"That isn't the address the browser went to. It starts with {redirect}\n{ask}"
+                    continue
+
+                try:
+                    # oauthlib refuses an `http` address, the same swap `run_local_server()` makes.
+                    flow.fetch_token(authorization_response=address.replace("http://", "https://", 1))
+                except MismatchingStateError:
+                    prompt = f"That address is from a different sign-in. Paste the one from the link above.\n{ask}"
+                    continue
+                break
+        finally:
+            server.shutdown()
+            server.server_close()
+
+        cls._save_token(token_path=token_path, creds=flow.credentials)
+        LOGGER.info("<%s.sign_in> | Saved %s to %s.", cls.__name__, cls.token_name, token_path)
+        return cls(token_path=token_path)
 
 
 class CalendarService(GoogleService):
@@ -1740,3 +1902,401 @@ class KeepServicePersonal:
             )
             if collection is not None and child not in collection:
                 collection.append(child)
+
+
+class SheetsService(GoogleService):
+    """The Google Sheets v4 API.
+
+    Store your `client_secret.json` in `token_path`. After the first sign in, `sheets_token.json`
+    is written to `token_path` as well.
+    - The first build opens a browser to sign in to Google.
+    - The build waits until that sign in finishes.
+    - A later build reuses `sheets_token.json`, and opens the browser again only if Google revokes the token.
+
+    A method raises :exc:`googleapiclient.errors.HttpError` when the API refuses its request.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest
+
+    .. code-block:: python
+
+        sheets = SheetsService(token_path=Path(__file__).parent)
+        spreadsheet = sheets.create_spreadsheet(title="Groceries")
+        sheets.update_values(tab=spreadsheet.tabs[0], cells="A1", rows=[["Item", "Count"], ["Milk", 2]])
+
+    - Create spreadsheets and add tabs to them.
+    - Read, overwrite, append to and clear the values of a range.
+    - The methods that work on a tab take the :class:`SpreadsheetTab`, which carries its spreadsheet's ID.
+    - Bold and freeze a header row, and fit the columns to their content.
+
+    .. note::
+        With the `drive.file` scope in `SCOPES`, gap reaches only the spreadsheets gap created.
+        A spreadsheet made in the browser or by another app is refused with an :exc:`googleapiclient.errors.HttpError`.
+        To reach every spreadsheet on the account:
+        - Set `SheetsService.SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]` before building the service.
+        - Delete `sheets_token.json` from `token_path`, because a saved token keeps the scope it was signed in with.
+        - Build the service, and sign in again in the browser to grant the wider scope.
+
+    Parameters
+    ----------
+    token_path : :class:`Path`
+        The directory holding your `client_secret.json`.
+
+    """
+
+    service: SheetsResource
+    service_name: ClassVar[str] = "sheets"
+    service_version: ClassVar[str] = "v4"
+    token_name: ClassVar[str] = "sheets_token.json"
+    # Reaches only the files this app created or opened. The class docstring says how to widen it.
+    SCOPES: ClassVar[list[str]] = ["https://www.googleapis.com/auth/drive.file"]
+
+    def _batch_update(self, spreadsheet_id: str, requests: list[SheetsRequestTyped]) -> BatchUpdateSpreadsheetResponseTyped:
+        # We always ask for the spreadsheet back. A formatting call returns it as it now is.
+        body: BatchUpdateSpreadsheetRequestTyped = {"requests": requests, "includeSpreadsheetInResponse": True}
+        request: HttpRequest = self.service.spreadsheets().batchUpdate(spreadsheetId=spreadsheet_id, body=body)
+        return request.execute()
+
+    @staticmethod
+    def _spreadsheet_id(tab: SpreadsheetTab) -> str:
+        if not tab.spreadsheet_id:
+            raise ValueError(f"`tab` has no `spreadsheet_id`. Use a tab from `Spreadsheet.tabs`. | Value: {tab!r}")
+        return tab.spreadsheet_id
+
+    def add_tab(self, spreadsheet_id: str, title: str) -> SpreadsheetTab:
+        """Add a tab to the end of a spreadsheet.
+
+        Parameters
+        ----------
+        spreadsheet_id : :class:`str`
+            The ID of the spreadsheet. See :attr:`Spreadsheet.spreadsheet_id`.
+        title : :class:`str`
+            The name of the new tab.
+
+        Returns
+        -------
+        :class:`SpreadsheetTab`
+            The new tab, with the `sheet_id` the API gave it and the spreadsheet's ID.
+
+        Raises
+        ------
+        :exc:`HttpError`
+            If no spreadsheet has that ID.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If the spreadsheet already has a tab named `title`.
+        :exc:`ValueError`
+            If the API response carries no new tab. A successful call never sends that response.
+
+        """
+        res: BatchUpdateSpreadsheetResponseTyped = self._batch_update(
+            spreadsheet_id=spreadsheet_id,
+            requests=[{"addSheet": {"properties": {"title": title}}}],
+        )
+        # One change sent, one reply back. The `addSheet` reply holds the new tab's properties.
+        added: Union[AddSheetResponseTyped, None] = res["replies"][0].get("addSheet")
+        if added is None:
+            raise ValueError(f"Unexpected response when calling SheetsService.add_tab. | Value: {res['replies']}")
+        return SpreadsheetTab(spreadsheet_id=spreadsheet_id, **added["properties"])
+
+    def append_values(
+        self,
+        tab: SpreadsheetTab,
+        rows: Sequence[Sequence[Union[str, int, float, bool]]],
+        cells: str = "A1",
+        value_input: SheetsValueInputEnum = SheetsValueInputEnum.user_entered,
+    ) -> SpreadsheetUpdate:
+        """Add rows after the last row of a table.
+
+        The table is the block of filled rows around `cells`.
+        - The new rows go under the table's last filled row, starting in the table's first column.
+        - On an empty tab, the new rows start at the top left of `cells`.
+
+        Parameters
+        ----------
+        tab : :class:`SpreadsheetTab`
+            The tab holding the table, from :attr:`Spreadsheet.tabs` or :meth:`Spreadsheet.find_tab`.
+        rows : Sequence[Sequence[:class:`str` | :class:`int` | :class:`float` | :class:`bool`]]
+            The rows to add, each a list of cell values.
+            - A :class:`bool` is written as the value TRUE or FALSE. The cell shows no checkbox.
+        cells : :class:`str`, optional
+            Cells inside the table, in A1 notation without the tab's name, by default "A1".
+        value_input : :class:`SheetsValueInputEnum`, optional
+            How the spreadsheet reads the values, by default :attr:`SheetsValueInputEnum.user_entered`.
+
+        Returns
+        -------
+        :class:`SpreadsheetUpdate`
+            The range the new rows were written to, and the range of the table before the append.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If `tab` has no :attr:`SpreadsheetTab.spreadsheet_id`, eg. a tab built by hand.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If `cells` isn't valid A1 notation, or the spreadsheet no longer has the tab.
+
+        """
+        body: ValueRangeTyped = {"values": [list(row) for row in rows]}
+        request: HttpRequest = (
+            self.service.spreadsheets()
+            .values()
+            .append(spreadsheetId=self._spreadsheet_id(tab), range=tab.a1(cells), valueInputOption=value_input.value, body=body)
+        )
+        return SpreadsheetUpdate(**request.execute())
+
+    def clear_values(self, tab: SpreadsheetTab, cells: str) -> SpreadsheetUpdate:
+        """Clear the values of cells on a tab. The cells keep their format.
+
+        Parameters
+        ----------
+        tab : :class:`SpreadsheetTab`
+            The tab to clear, from :attr:`Spreadsheet.tabs` or :meth:`Spreadsheet.find_tab`.
+        cells : :class:`str`
+            The cells to clear, in A1 notation without the tab's name, eg. "A2:C".
+
+        Returns
+        -------
+        :class:`SpreadsheetUpdate`
+            The range that was cleared, in :attr:`SpreadsheetUpdate.cleared_range`.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If `tab` has no :attr:`SpreadsheetTab.spreadsheet_id`, eg. a tab built by hand.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If `cells` isn't valid A1 notation, or the spreadsheet no longer has the tab.
+
+        """
+        request: HttpRequest = (
+            self.service.spreadsheets().values().clear(spreadsheetId=self._spreadsheet_id(tab), range=tab.a1(cells), body={})
+        )
+        return SpreadsheetUpdate(**request.execute())
+
+    def create_spreadsheet(self, title: str, tab_titles: Union[list[str], None] = None) -> Spreadsheet:
+        """Create a spreadsheet in the root of the account's Google Drive.
+
+        Parameters
+        ----------
+        title : :class:`str`
+            The title of the spreadsheet.
+        tab_titles : list[:class:`str`] | None, optional
+            The names of the tabs to create, in order, by default None.
+            - None creates the API's one default tab, named "Sheet1" in English.
+
+        Returns
+        -------
+        :class:`Spreadsheet`
+            The new spreadsheet, with its ID, URL and tabs.
+
+        Raises
+        ------
+        :exc:`HttpError`
+            If two entries of `tab_titles` are the same name.
+
+        """
+        body: SpreadsheetTyped = {"properties": {"title": title}}
+        if tab_titles is not None:
+            body["sheets"] = [{"properties": {"title": tab_title}} for tab_title in tab_titles]
+
+        request: HttpRequest = self.service.spreadsheets().create(body=body)
+        return Spreadsheet(**request.execute())
+
+    def fit_columns(self, tab: SpreadsheetTab) -> Spreadsheet:
+        """Fit the width of every column on a tab to its content.
+
+        Parameters
+        ----------
+        tab : :class:`SpreadsheetTab`
+            The tab to resize, from :attr:`Spreadsheet.tabs` or :meth:`Spreadsheet.find_tab`.
+
+        Returns
+        -------
+        :class:`Spreadsheet`
+            The spreadsheet after the change.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If `tab` has no :attr:`SpreadsheetTab.spreadsheet_id`, eg. a tab built by hand.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If the spreadsheet no longer has the tab.
+
+        """
+        # No `endIndex` means the resize runs to the last column of the tab.
+        res: BatchUpdateSpreadsheetResponseTyped = self._batch_update(
+            spreadsheet_id=self._spreadsheet_id(tab),
+            requests=[{"autoResizeDimensions": {"dimensions": {"sheetId": tab.sheet_id, "dimension": "COLUMNS", "startIndex": 0}}}],
+        )
+        return Spreadsheet(**res["updatedSpreadsheet"])
+
+    def format_header(self, tab: SpreadsheetTab) -> Spreadsheet:
+        """Bold the first row of a tab and freeze it. A frozen row stays in view while scrolling.
+
+        Parameters
+        ----------
+        tab : :class:`SpreadsheetTab`
+            The tab to format, from :attr:`Spreadsheet.tabs` or :meth:`Spreadsheet.find_tab`.
+
+        Returns
+        -------
+        :class:`Spreadsheet`
+            The spreadsheet after the change.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If `tab` has no :attr:`SpreadsheetTab.spreadsheet_id`, eg. a tab built by hand.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If the spreadsheet no longer has the tab.
+
+        """
+        # `fields` limits each change to the one setting. The rest of the row's format and the tab's properties are left alone.
+        requests: list[SheetsRequestTyped] = [
+            {
+                "repeatCell": {
+                    "range": {"sheetId": tab.sheet_id, "startRowIndex": 0, "endRowIndex": 1},
+                    "cell": {"userEnteredFormat": {"textFormat": {"bold": True}}},
+                    "fields": "userEnteredFormat.textFormat.bold",
+                },
+            },
+            {
+                "updateSheetProperties": {
+                    "properties": {"sheetId": tab.sheet_id, "gridProperties": {"frozenRowCount": 1}},
+                    "fields": "gridProperties.frozenRowCount",
+                },
+            },
+        ]
+        res: BatchUpdateSpreadsheetResponseTyped = self._batch_update(spreadsheet_id=self._spreadsheet_id(tab), requests=requests)
+        return Spreadsheet(**res["updatedSpreadsheet"])
+
+    def get_spreadsheet(self, spreadsheet_id: str) -> Spreadsheet:
+        """Get the details of a spreadsheet: its title, URL and tabs.
+
+        The values in the cells aren't included. See :meth:`get_values`.
+
+        Parameters
+        ----------
+        spreadsheet_id : :class:`str`
+            The ID of the spreadsheet. See :attr:`Spreadsheet.spreadsheet_id`.
+
+        Returns
+        -------
+        :class:`Spreadsheet`
+            The requested spreadsheet.
+
+        Raises
+        ------
+        :exc:`HttpError`
+            If no spreadsheet has that ID.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+
+        """
+        request: HttpRequest = self.service.spreadsheets().get(spreadsheetId=spreadsheet_id)
+        return Spreadsheet(**request.execute())
+
+    def get_values(
+        self,
+        tab: SpreadsheetTab,
+        cells: str = "",
+        value_render: SheetsValueRenderEnum = SheetsValueRenderEnum.unformatted,
+    ) -> SpreadsheetValues:
+        """Read the values of cells on a tab as rows.
+
+        Parameters
+        ----------
+        tab : :class:`SpreadsheetTab`
+            The tab to read, from :attr:`Spreadsheet.tabs` or :meth:`Spreadsheet.find_tab`.
+        cells : :class:`str`, optional
+            The cells to read, in A1 notation without the tab's name, eg. "A1:C10", by default "".
+            - "" reads every filled row of the tab.
+        value_render : :class:`SheetsValueRenderEnum`, optional
+            How each value is read, by default :attr:`SheetsValueRenderEnum.unformatted`.
+            - :attr:`SheetsValueRenderEnum.unformatted` reads a price as 60 and a checkbox as True, and a formula as its result.
+            - :attr:`SheetsValueRenderEnum.formula` reads a formula as "=SUM(C2:C4)". Use it for rows you will write
+              back with :meth:`update_values`, because a formula read as its result is written back as a plain number.
+
+        Returns
+        -------
+        :class:`SpreadsheetValues`
+            The rows of the range, each a list of cell values.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If `tab` has no :attr:`SpreadsheetTab.spreadsheet_id`, eg. a tab built by hand.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If `cells` isn't valid A1 notation, or the spreadsheet no longer has the tab.
+
+        """
+        request: HttpRequest = (
+            self.service.spreadsheets()
+            .values()
+            .get(
+                spreadsheetId=self._spreadsheet_id(tab),
+                range=tab.a1(cells),
+                valueRenderOption=value_render.value,
+                # Without this, an unformatted date reads as a day count, eg. 46001.
+                dateTimeRenderOption="FORMATTED_STRING",
+            )
+        )
+        return SpreadsheetValues(**request.execute())
+
+    def update_values(
+        self,
+        tab: SpreadsheetTab,
+        rows: Sequence[Sequence[Union[str, int, float, bool]]],
+        cells: str = "A1",
+        value_input: SheetsValueInputEnum = SheetsValueInputEnum.user_entered,
+    ) -> SpreadsheetUpdate:
+        """Overwrite cells on a tab with rows, starting at the top left cell.
+
+        Parameters
+        ----------
+        tab : :class:`SpreadsheetTab`
+            The tab to write, from :attr:`Spreadsheet.tabs` or :meth:`Spreadsheet.find_tab`.
+        rows : Sequence[Sequence[:class:`str` | :class:`int` | :class:`float` | :class:`bool`]]
+            The rows to write, each a list of cell values.
+            - A :class:`bool` is written as the value TRUE or FALSE. The cell shows no checkbox.
+        cells : :class:`str`, optional
+            Where to write, in A1 notation without the tab's name, by default "A1".
+            - A single cell is where the first row starts, and the rows run right and down from it.
+            - A range with an end cell, eg. "A1:C3", must have room for all the rows.
+        value_input : :class:`SheetsValueInputEnum`, optional
+            How the spreadsheet reads the values, by default :attr:`SheetsValueInputEnum.user_entered`.
+
+        Returns
+        -------
+        :class:`SpreadsheetUpdate`
+            The range the rows were written to, and how many rows and cells changed.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If `tab` has no :attr:`SpreadsheetTab.spreadsheet_id`, eg. a tab built by hand.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If `cells` isn't valid A1 notation, or the spreadsheet no longer has the tab.
+        :exc:`HttpError`
+            If the rows reach past the end of the range in `cells`.
+
+        """
+        body: ValueRangeTyped = {"values": [list(row) for row in rows]}
+        request: HttpRequest = (
+            self.service.spreadsheets()
+            .values()
+            .update(spreadsheetId=self._spreadsheet_id(tab), range=tab.a1(cells), valueInputOption=value_input.value, body=body)
+        )
+        return SpreadsheetUpdate(**request.execute())

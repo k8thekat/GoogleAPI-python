@@ -44,6 +44,9 @@ __all__ = (
     "MailMessagesResource",
     "MailUserResource",
     "MailUsersResource",
+    "SheetsResource",
+    "SheetsSpreadsheetsResource",
+    "SheetsValuesResource",
 )
 
 
@@ -219,3 +222,54 @@ class KeepResource(Resource):
     def notes(self) -> KeepNotesResource:
         """The Notes collection."""
         return super().notes()  # type: ignore[misc]
+
+
+# * Sheets API
+
+
+class SheetsValuesResource(Resource):
+    """Typing shim for `spreadsheets().values()` of the Sheets API.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values
+    """
+
+    def append(self, **kwargs: Any) -> HttpRequest:
+        return super().append(**kwargs)  # type: ignore[misc]
+
+    def clear(self, **kwargs: Any) -> HttpRequest:
+        return super().clear(**kwargs)  # type: ignore[misc]
+
+    def get(self, **kwargs: Any) -> HttpRequest:
+        return super().get(**kwargs)  # type: ignore[misc]
+
+    def update(self, **kwargs: Any) -> HttpRequest:
+        return super().update(**kwargs)  # type: ignore[misc]
+
+
+class SheetsSpreadsheetsResource(Resource):
+    """Typing shim for the `spreadsheets()` collection of the Sheets API.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets
+    """
+
+    def batchUpdate(self, **kwargs: Any) -> HttpRequest:
+        """Apply a list of changes to a spreadsheet."""
+        return super().batchUpdate(**kwargs)  # type: ignore[misc]
+
+    def create(self, **kwargs: Any) -> HttpRequest:
+        return super().create(**kwargs)  # type: ignore[misc]
+
+    def get(self, **kwargs: Any) -> HttpRequest:
+        return super().get(**kwargs)  # type: ignore[misc]
+
+    def values(self) -> SheetsValuesResource:
+        """The Values collection."""
+        return super().values()  # type: ignore[misc]
+
+
+class SheetsResource(Resource):
+    """Typing shim for the root Sheets v4 service returned by `build()`."""
+
+    def spreadsheets(self) -> SheetsSpreadsheetsResource:
+        """The Spreadsheets collection."""
+        return super().spreadsheets()  # type: ignore[misc]

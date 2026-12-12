@@ -21,7 +21,7 @@ Software Foundation, 51 Franklin Street - Fifth Floor, Boston, MA
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal, Required, TypedDict, Union
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, Required, TypedDict, Union
 
 if TYPE_CHECKING:
     from ._enums import (
@@ -37,13 +37,25 @@ if TYPE_CHECKING:
     )
 
 __all__ = (
+    "AddSheetRequestTyped",
+    "AddSheetResponseTyped",
+    "AppendValuesResponseTyped",
+    "AutoResizeDimensionsRequestTyped",
+    "BatchUpdateSpreadsheetRequestTyped",
+    "BatchUpdateSpreadsheetResponseTyped",
     "BlobPersonalTyped",
     "CalendarID",
+    "CellDataTyped",
+    "CellFormatTyped",
+    "ClearValuesResponseTyped",
+    "DimensionRangeTyped",
     "EventListsTyped",
     "EventTimeTyped",
     "EventUserTyped",
     "EventsDraftTyped",
     "EventsTyped",
+    "GridPropertiesTyped",
+    "GridRangeTyped",
     "ItemPersonalTyped",
     "KeepNoteBodyTyped",
     "KeepNoteListTyped",
@@ -58,6 +70,17 @@ __all__ = (
     "NotePersonalTyped",
     "ReminderOverridesTyped",
     "RemindersTyped",
+    "RepeatCellRequestTyped",
+    "SheetPropertiesTyped",
+    "SheetTyped",
+    "SheetsRequestTyped",
+    "SheetsResponseTyped",
+    "SpreadsheetPropertiesTyped",
+    "SpreadsheetTyped",
+    "TextFormatTyped",
+    "UpdateSheetPropertiesRequestTyped",
+    "UpdateValuesResponseTyped",
+    "ValueRangeTyped",
 )
 
 
@@ -365,3 +388,264 @@ class NotePersonalResponse(TypedDict, total=False):
     truncated: bool
     forceFullResync: bool
     upgradeRecommended: bool
+
+
+# * Google Sheets v4.
+#   The shapes `SheetsService` sends and reads, from the API's discovery document.
+#   Only the fields gap uses or hands back are listed. The API has many more.
+
+
+class GridPropertiesTyped(TypedDict, total=False):
+    """The size and frozen rows of a tab.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/sheets#gridproperties
+    """
+
+    rowCount: int
+    columnCount: int
+    frozenRowCount: int
+    frozenColumnCount: int
+    hideGridlines: bool
+
+
+class SheetPropertiesTyped(TypedDict, total=False):
+    """The properties of a tab, what the API calls a sheet.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/sheets#sheetproperties
+    """
+
+    sheetId: int
+    title: str
+    index: int
+    sheetType: str
+    gridProperties: GridPropertiesTyped
+    hidden: bool
+    rightToLeft: bool
+
+
+class SheetTyped(TypedDict, total=False):
+    """A tab of a spreadsheet as returned by the API.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/sheets
+    """
+
+    properties: SheetPropertiesTyped
+
+
+class SpreadsheetPropertiesTyped(TypedDict, total=False):
+    """The properties of a spreadsheet.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets#spreadsheetproperties
+    """
+
+    title: str
+    locale: str
+    timeZone: str
+    autoRecalc: str
+
+
+class SpreadsheetTyped(TypedDict, total=False):
+    """A spreadsheet as returned by the API, also the body of a `spreadsheets.create` call.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets
+    """
+
+    spreadsheetId: str
+    spreadsheetUrl: str
+    properties: SpreadsheetPropertiesTyped
+    sheets: list[SheetTyped]
+
+
+class ValueRangeTyped(TypedDict, total=False):
+    """The values of a range, read from or written to a spreadsheet.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values
+
+    Notes
+    -----
+    range:
+        The range the values cover, in A1 notation, eg. "Sheet1!A1:C3".
+    majorDimension:
+        "ROWS" when each inner list is a row, the API's default.
+    values:
+        The rows, each a list of cell values. A read leaves the key out when the range is empty.
+
+    """
+
+    range: str
+    majorDimension: Literal["ROWS", "COLUMNS"]
+    values: list[list[Any]]
+
+
+class UpdateValuesResponseTyped(TypedDict, total=False):
+    """The response body of a `spreadsheets.values.update` call.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/UpdateValuesResponse
+    """
+
+    spreadsheetId: str
+    updatedRange: str
+    updatedRows: int
+    updatedColumns: int
+    updatedCells: int
+
+
+class AppendValuesResponseTyped(TypedDict, total=False):
+    """The response body of a `spreadsheets.values.append` call.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/append#response-body
+    """
+
+    spreadsheetId: str
+    tableRange: str
+    updates: UpdateValuesResponseTyped
+
+
+class ClearValuesResponseTyped(TypedDict, total=False):
+    """The response body of a `spreadsheets.values.clear` call.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/clear#response-body
+    """
+
+    spreadsheetId: str
+    clearedRange: str
+
+
+class GridRangeTyped(TypedDict, total=False):
+    """A block of cells on a tab. Indexes start at 0, the start is included and the end is not.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/other#gridrange
+    """
+
+    sheetId: int
+    startRowIndex: int
+    endRowIndex: int
+    startColumnIndex: int
+    endColumnIndex: int
+
+
+class DimensionRangeTyped(TypedDict, total=False):
+    """A run of rows or columns on a tab. Indexes start at 0, the start is included and the end is not.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/DimensionRange
+    """
+
+    sheetId: int
+    dimension: Literal["ROWS", "COLUMNS"]
+    startIndex: int
+    endIndex: int
+
+
+class TextFormatTyped(TypedDict, total=False):
+    """The text style of a cell.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/cells#textformat
+    """
+
+    bold: bool
+    italic: bool
+    strikethrough: bool
+    underline: bool
+    fontFamily: str
+    fontSize: int
+
+
+class CellFormatTyped(TypedDict, total=False):
+    """The format of a cell.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/cells#cellformat
+    """
+
+    textFormat: TextFormatTyped
+
+
+class CellDataTyped(TypedDict, total=False):
+    """The contents and format of a cell.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/cells#celldata
+    """
+
+    userEnteredFormat: CellFormatTyped
+
+
+class AddSheetRequestTyped(TypedDict):
+    """Add a tab to a spreadsheet. The API picks the `sheetId` when the properties leave it out."""
+
+    properties: SheetPropertiesTyped
+
+
+class RepeatCellRequestTyped(TypedDict):
+    """Apply one cell's contents or format to every cell of a range.
+
+    `fields` names what changes, eg. "userEnteredFormat.textFormat.bold". The rest of each cell is left as it was.
+    """
+
+    range: GridRangeTyped
+    cell: CellDataTyped
+    fields: str
+
+
+class UpdateSheetPropertiesRequestTyped(TypedDict):
+    """Change the properties of a tab.
+
+    `fields` names what changes, eg. "gridProperties.frozenRowCount". The rest of the properties are left as they were.
+    """
+
+    properties: SheetPropertiesTyped
+    fields: str
+
+
+class AutoResizeDimensionsRequestTyped(TypedDict):
+    """Fit a run of rows or columns to the size of their contents."""
+
+    dimensions: DimensionRangeTyped
+
+
+class SheetsRequestTyped(TypedDict, total=False):
+    """One change in a `spreadsheets.batchUpdate` call. Each entry sets exactly one of these keys.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/request
+    """
+
+    addSheet: AddSheetRequestTyped
+    repeatCell: RepeatCellRequestTyped
+    updateSheetProperties: UpdateSheetPropertiesRequestTyped
+    autoResizeDimensions: AutoResizeDimensionsRequestTyped
+
+
+class BatchUpdateSpreadsheetRequestTyped(TypedDict):
+    """The request body of a `spreadsheets.batchUpdate` call. The changes are applied in order.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/batchUpdate#request-body
+    """
+
+    requests: list[SheetsRequestTyped]
+    includeSpreadsheetInResponse: NotRequired[bool]
+
+
+class AddSheetResponseTyped(TypedDict):
+    """The reply to an `addSheet` change, the new tab's properties."""
+
+    properties: SheetPropertiesTyped
+
+
+class SheetsResponseTyped(TypedDict, total=False):
+    """The reply to one change in a `spreadsheets.batchUpdate` call. A change with nothing to report replies with `{}`.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/response
+    """
+
+    addSheet: AddSheetResponseTyped
+
+
+class BatchUpdateSpreadsheetResponseTyped(TypedDict):
+    """The response body of a `spreadsheets.batchUpdate` call.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/batchUpdate#response-body
+    """
+
+    spreadsheetId: str
+    # One reply per change, in the order they were sent.
+    replies: list[SheetsResponseTyped]
+    # Only sent when the request set `includeSpreadsheetInResponse`, which `SheetsService` always does.
+    updatedSpreadsheet: SpreadsheetTyped

@@ -23,13 +23,14 @@ from __future__ import annotations
 
 # region --- Re-export hub ---
 # The models, Resource shims and utility functions used to live here. They are now
-# split across `_utils.py`, `_resources.py`, `_calendar.py`, `_mail.py` and `_keep.py`.
+# split across `_utils.py`, `_resources.py`, `_calendar.py`, `_mail.py`, `_keep.py` and `_sheets.py`.
 # This file re-exports every public name so existing code that imports from
 # `gap.modules` continues to work unchanged.
 from ._calendar import *
 from ._keep import *
 from ._mail import *
 from ._resources import *
+from ._sheets import *
 from ._utils import *
 
 __all__ = (
@@ -67,6 +68,13 @@ __all__ = (
     "MailUserResource",
     "MailUsersResource",
     "NotesPartTypes",
+    "SheetsResource",
+    "SheetsSpreadsheetsResource",
+    "SheetsValuesResource",
+    "Spreadsheet",
+    "SpreadsheetTab",
+    "SpreadsheetUpdate",
+    "SpreadsheetValues",
     "keep_now",
     "to_camel_case",
     "to_snake_case",

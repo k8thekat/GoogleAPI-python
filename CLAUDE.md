@@ -10,7 +10,7 @@ Guidance for Claude Code when working in the GoogleAPI-Python (`gap`) repository
 ## Purpose
 
 `gap` is a typed Python wrapper around Google's API client libraries: Calendar v3,
-Gmail v1 and Keep v1. It is **synchronous**; the underlying `googleapiclient` is
+Gmail v1, Keep v1 and Sheets v4. It is **synchronous**; the underlying `googleapiclient` is
 blocking. Callers who need async should wrap calls in `asyncio.to_thread`.
 
 ## Tooling
@@ -28,11 +28,11 @@ blocking. Callers who need async should wrap calls in `asyncio.to_thread`.
 
 - **`gap/services.py`** - the callable surface. `GoogleService` is the base class that
   owns the OAuth2 flow (token load → refresh → local-server login → cache). Subclasses
-  (`CalendarService`, `MailService`, `KeepService`) declare `service_name`,
+  (`CalendarService`, `MailService`, `KeepService`, `SheetsService`) declare `service_name`,
   `service_version`, `token_name` and `SCOPES` as `ClassVar`s and add endpoint methods.
   **Never re-implement the credential dance in a subclass.**
 - **`gap/modules.py`** - re-export hub. The models, Resource shims and utility functions
-  are split across `_utils.py`, `_resources.py`, `_calendar.py`, `_mail.py` and `_keep.py`.
+  are split across `_utils.py`, `_resources.py`, `_calendar.py`, `_mail.py`, `_keep.py` and `_sheets.py`.
   This file re-exports every public name so existing code that imports from `gap.modules`
   continues to work unchanged.
   - **`gap/_utils.py`** - `to_snake_case()` / `to_camel_case()` and the `_IRREGULAR_FIELDS`
@@ -51,6 +51,8 @@ blocking. Callers who need async should wrap calls in `asyncio.to_thread`.
     `KeepNoteList`) and consumer/personal (`KeepBasePersonal`, `KeepNotePersonal`,
     `KeepChecklistPersonal`, `KeepItemPersonal`, `KeepSubItemPersonal`,
     `KeepItemsPersonal`).
+  - **`gap/_sheets.py`** - Sheets data models: `Spreadsheet`, `SpreadsheetTab`,
+    `SpreadsheetUpdate`, `SpreadsheetValues`. The API's "sheet" is a tab in gap's names.
 - **Casing is a boundary, not a preference.** Google speaks camelCase; our attributes are
   snake_case. Data models convert on the way in with `to_snake_case()` in their `setattr`
   loop, and `to_dict()` / `prepared()` convert back with `to_camel_case()`. The API only
