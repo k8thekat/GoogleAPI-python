@@ -120,6 +120,10 @@ ignore = [
     "N815",
 ]
 
+[tool.ruff.lint.per-file-ignores]
+# pytest checks with bare `assert`, and a test's name says what it checks, so tests and the stub carry no docstrings.
+"tests/**" = ["S101", "D102", "D103"]
+
 [tool.ruff.lint.isort]
 split-on-trailing-comma = false
 combine-as-imports = true
@@ -131,6 +135,10 @@ allow-star-arg-any = true
 fixture-parentheses = false
 mark-parentheses = false
 parametrize-names-type = "tuple"
+
+[tool.pytest.ini_options]
+# Offline tests against a recording stub. Nothing reaches Google.
+testpaths = ["tests"]
 
 [tool.pyright]
 venvPath = "."
@@ -156,12 +164,13 @@ neko-devkit = { git = "ssh://git@github.com/k8thekat/neko_devkit.git", rev = "v0
 [dependency-groups]
 dev = [
     "neko-devkit",
+    "pytest>=9.2.0",
 ]
 
 [tool.land_check]
 # The landing check, `python3 ~/.claude/hooks/land_check.py <base>`.
-paths = ["gap", "*.md", "local.py"]
-format = ["gap/"]
+paths = ["gap", "*.md", "local.py", "tests"]
+format = ["gap/", "tests/"]
 pyright_project = true
 # A public method is API that nothing in the repo calls, so only unused `_` names are dead code.
 dead_code = "private"

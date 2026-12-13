@@ -75,6 +75,7 @@ __all__ = (
     "SpreadsheetTab",
     "SpreadsheetUpdate",
     "SpreadsheetValues",
+    "column_letter",
     "keep_now",
     "to_camel_case",
     "to_snake_case",

@@ -43,11 +43,15 @@ __all__ = (
     "AutoResizeDimensionsRequestTyped",
     "BatchUpdateSpreadsheetRequestTyped",
     "BatchUpdateSpreadsheetResponseTyped",
+    "BatchUpdateValuesRequestTyped",
+    "BatchUpdateValuesResponseTyped",
     "BlobPersonalTyped",
     "CalendarID",
     "CellDataTyped",
     "CellFormatTyped",
     "ClearValuesResponseTyped",
+    "DeleteDimensionRequestTyped",
+    "DeleteSheetRequestTyped",
     "DimensionRangeTyped",
     "EventListsTyped",
     "EventTimeTyped",
@@ -56,6 +60,7 @@ __all__ = (
     "EventsTyped",
     "GridPropertiesTyped",
     "GridRangeTyped",
+    "InsertDimensionRequestTyped",
     "ItemPersonalTyped",
     "KeepNoteBodyTyped",
     "KeepNoteListTyped",
@@ -71,6 +76,7 @@ __all__ = (
     "ReminderOverridesTyped",
     "RemindersTyped",
     "RepeatCellRequestTyped",
+    "SetDataValidationRequestTyped",
     "SheetPropertiesTyped",
     "SheetTyped",
     "SheetsRequestTyped",
@@ -490,6 +496,30 @@ class UpdateValuesResponseTyped(TypedDict, total=False):
     updatedCells: int
 
 
+class BatchUpdateValuesRequestTyped(TypedDict):
+    """The request body of a `spreadsheets.values.batchUpdate` call, one range per entry of `data`.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/batchUpdate
+    """
+
+    valueInputOption: str
+    data: list[ValueRangeTyped]
+
+
+class BatchUpdateValuesResponseTyped(TypedDict, total=False):
+    """The response body of a `spreadsheets.values.batchUpdate` call, one entry of `responses` per range written.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/batchUpdate#response-body
+    """
+
+    spreadsheetId: str
+    totalUpdatedRows: int
+    totalUpdatedColumns: int
+    totalUpdatedCells: int
+    totalUpdatedSheets: int
+    responses: list[UpdateValuesResponseTyped]
+
+
 class AppendValuesResponseTyped(TypedDict, total=False):
     """The response body of a `spreadsheets.values.append` call.
 
@@ -601,6 +631,38 @@ class AutoResizeDimensionsRequestTyped(TypedDict):
     dimensions: DimensionRangeTyped
 
 
+class InsertDimensionRequestTyped(TypedDict):
+    """Insert empty rows or columns, which take the format of the row or column next to them.
+
+    `inheritFromBefore` True copies the format from above the inserted range, and False from below it.
+    True needs a `startIndex` above 0.
+    """
+
+    range: DimensionRangeTyped
+    inheritFromBefore: bool
+
+
+class DeleteDimensionRequestTyped(TypedDict):
+    """Delete rows or columns. The rows below move up, and formulas that point at them follow."""
+
+    range: DimensionRangeTyped
+
+
+class DeleteSheetRequestTyped(TypedDict):
+    """Delete a tab by its `sheetId`."""
+
+    sheetId: int
+
+
+class SetDataValidationRequestTyped(TypedDict):
+    """Set the data validation of the cells in a range, eg. a checkbox or a dropdown.
+
+    gap sends no `rule`, which clears the data validation of the range.
+    """
+
+    range: GridRangeTyped
+
+
 class SheetsRequestTyped(TypedDict, total=False):
     """One change in a `spreadsheets.batchUpdate` call. Each entry sets exactly one of these keys.
 
@@ -611,6 +673,10 @@ class SheetsRequestTyped(TypedDict, total=False):
     repeatCell: RepeatCellRequestTyped
     updateSheetProperties: UpdateSheetPropertiesRequestTyped
     autoResizeDimensions: AutoResizeDimensionsRequestTyped
+    insertDimension: InsertDimensionRequestTyped
+    deleteDimension: DeleteDimensionRequestTyped
+    deleteSheet: DeleteSheetRequestTyped
+    setDataValidation: SetDataValidationRequestTyped
 
 
 class BatchUpdateSpreadsheetRequestTyped(TypedDict):

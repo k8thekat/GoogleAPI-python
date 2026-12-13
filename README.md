@@ -281,8 +281,9 @@ spreadsheet = sheets.create_spreadsheet(title="Groceries", tab_titles=["Shopping
 tab = spreadsheet.tabs[0]
 
 sheets.update_values(tab=tab, rows=[["Item", "Count"], ["Milk", 2], ["Eggs", 12]])
-sheets.format_header(tab=tab)
-sheets.fit_columns(tab=tab)
+# A method that changes a tab returns it as it now is, eg. with its frozen header row.
+tab = sheets.format_header(tab=tab)
+tab = sheets.fit_columns(tab=tab)
 print(spreadsheet.spreadsheet_url)
 
 # Add rows below the last filled row, then read the whole tab back.
@@ -306,6 +307,57 @@ Values are written as if you typed them, so `"=SUM(B2:B4)"` becomes a formula. P
 (`rows[0]` is the first row). To change rows and write them back, read them with
 `value_render=SheetsValueRenderEnum.formula`. A formula then reads as `"=SUM(B2:B4)"` instead of its result,
 and writing the rows back keeps it.
+
+### Editing rows and tabs
+
+A row is named by its sheet row number, the number down the side of the spreadsheet, starting at 1.
+`find_row()` gives that number for the rows `get_values()` read, ready for `update_cell()`, `delete_rows()` and
+`insert_rows()`. Inserting or deleting rows above a found row puts its number out of date, so read the rows again:
+
+```python
+rows = sheets.get_values(tab=tab)
+row = rows.find_row(column="Item", value="Milk")
+if row is not None:
+    # Change the count on Milk's row. `column()` gives the letters of a header, eg. "B".
+    sheets.update_cell(tab=tab, cell=f"{rows.column('Count')}{row}", value=3)
+
+    # Or delete Milk's row. The rows below move up, and formulas follow them.
+    tab = sheets.delete_rows(tab=tab, start=row)
+
+# Insert two rows at row 2 and write them there. Row 2 and the rows below it move down.
+tab = sheets.insert_rows(tab=tab, start=2, rows=[["Butter", 1], ["Jam", 2]])
+```
+
+For many rows at once, number them with `first_row` and send one request for each change:
+
+```python
+rows = sheets.get_values(tab=tab)
+count = rows.column("Count")
+# Set every count to 0, then delete the rows whose item ran out.
+sheets.update_cells(tab=tab, cells={f"{count}{number}": 0 for number in range(rows.first_row + 1, rows.first_row + len(rows))})
+empty = [number for number, row in enumerate(rows.values, start=rows.first_row) if row[0] in ("Jam", "Bread")]
+tab = sheets.delete_rows(tab=tab, numbers=empty)
+```
+
+`delete_rows(numbers=...)` takes the sheet row numbers as the tab was before the call, in any order, and deletes
+from the bottom up.
+
+New rows copy the format of the row above them, eg. its checkboxes and currency. At row 1, or under a frozen
+header, new rows copy the format of the row below them instead. The header's bold stays on the header.
+The copy takes whatever format the neighbouring row has, eg. a bold "Total" row, without its values. Pass
+`inherit_format=False` for plain rows. Without `rows`, `insert_rows()` inserts `count` empty rows, by default 1.
+
+A formula's range only grows for rows inserted inside it. Rows inserted at a "Total" row land below its
+`=SUM(B2:B5)` and stay out of the total. `=SUM(INDIRECT("B2:B" & ROW() - 1))` always sums down to the row above it.
+
+`rename_tab()` returns the renamed tab. Use the returned tab for the calls after the rename, because the methods that
+read or write cells find a tab by its name:
+
+```python
+tab = sheets.rename_tab(tab=tab, title="Groceries")
+```
+
+`delete_tab()` deletes a tab and everything on it. Google refuses to delete a spreadsheet's last tab.
 
 > ⚠️ `SheetsService` uses the `drive.file` scope, which only reaches the spreadsheets it created.
 > To reach every spreadsheet on your account, set

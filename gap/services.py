@@ -74,7 +74,7 @@ from ._sheets import Spreadsheet, SpreadsheetTab, SpreadsheetUpdate, Spreadsheet
 from ._types import CalendarID
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from google.auth.external_account_authorized_user import Credentials
     from googleapiclient.http import HttpRequest
@@ -85,7 +85,10 @@ if TYPE_CHECKING:
         AddSheetResponseTyped,
         BatchUpdateSpreadsheetRequestTyped,
         BatchUpdateSpreadsheetResponseTyped,
+        BatchUpdateValuesRequestTyped,
+        BatchUpdateValuesResponseTyped,
         EventsDraftTyped,
+        GridRangeTyped,
         LabelID,
         NotePersonalPartsTyped,
         NotePersonalResponse,
@@ -1924,9 +1927,13 @@ class SheetsService(GoogleService):
         sheets.update_values(tab=spreadsheet.tabs[0], cells="A1", rows=[["Item", "Count"], ["Milk", 2]])
 
     - Create spreadsheets and add tabs to them.
-    - Read, overwrite, append to and clear the values of a range.
-    - The methods that work on a tab take the :class:`SpreadsheetTab`, which carries its spreadsheet's ID.
+    - Rename and delete tabs.
+    - Read, overwrite, append to and clear the values of a range, or write single cells.
+    - Insert and delete rows.
     - Bold and freeze a header row, and fit the columns to their content.
+    - The methods that work on a tab take the :class:`SpreadsheetTab`, which carries its spreadsheet's ID.
+      A method that changes a tab returns the tab as the spreadsheet now has it. Keep the returned tab for the next call,
+      eg. `tab = sheets.format_header(tab=tab)`.
 
     .. note::
         With the `drive.file` scope in `SCOPES`, gap reaches only the spreadsheets gap created.
@@ -1961,6 +1968,15 @@ class SheetsService(GoogleService):
         if not tab.spreadsheet_id:
             raise ValueError(f"`tab` has no `spreadsheet_id`. Use a tab from `Spreadsheet.tabs`. | Value: {tab!r}")
         return tab.spreadsheet_id
+
+    @staticmethod
+    def _updated_tab(res: BatchUpdateSpreadsheetResponseTyped, tab: SpreadsheetTab) -> SpreadsheetTab:
+        # A method that changes a tab hands back that tab as the spreadsheet now has it, eg. with its new frozen rows.
+        for updated in Spreadsheet(**res["updatedSpreadsheet"]).tabs:
+            if updated.sheet_id == tab.sheet_id:
+                return updated
+
+        raise ValueError(f"Unexpected response, the spreadsheet no longer has the tab. | Value: {res['updatedSpreadsheet']}")
 
     def add_tab(self, spreadsheet_id: str, title: str) -> SpreadsheetTab:
         """Add a tab to the end of a spreadsheet.
@@ -2106,7 +2122,121 @@ class SheetsService(GoogleService):
         request: HttpRequest = self.service.spreadsheets().create(body=body)
         return Spreadsheet(**request.execute())
 
-    def fit_columns(self, tab: SpreadsheetTab) -> Spreadsheet:
+    def delete_rows(
+        self,
+        tab: SpreadsheetTab,
+        start: Union[int, None] = None,
+        count: int = 1,
+        numbers: Union[Sequence[int], None] = None,
+    ) -> SpreadsheetTab:
+        """Delete rows from a tab, `count` of them from `start` down. Everything below moves up.
+
+        Pass `numbers` instead to delete a list of scattered rows in one request.
+
+        Formulas follow the rows that moved, eg. "=SUM(C2:C5)" becomes "=SUM(C2:C4)" when row 3 is deleted.
+
+        Parameters
+        ----------
+        tab : :class:`SpreadsheetTab`
+            The tab to delete rows from, from :attr:`Spreadsheet.tabs` or :meth:`Spreadsheet.find_tab`.
+        start : :class:`int` | None, optional
+            The sheet row number to start deleting at, 1 for the top of the tab, by default None.
+            - :meth:`SpreadsheetValues.find_row` returns this number.
+        count : :class:`int`, optional
+            The number of rows to delete from `start`, by default 1.
+        numbers : Sequence[:class:`int`] | None, optional
+            Sheet row numbers to delete in one request, in any order, eg. `[9, 3, 7]`, by default None.
+            - Every number refers to the tab as it was before the call, eg. all numbers from one :meth:`get_values` read.
+            - A number given twice is deleted once.
+            - An empty list deletes nothing and sends no request.
+
+        Returns
+        -------
+        :class:`SpreadsheetTab`
+            The tab after the change, or `tab` itself when `numbers` is empty.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If neither `start` nor `numbers` is given.
+        :exc:`ValueError`
+            If both `start` and `numbers` are given.
+        :exc:`ValueError`
+            If `start`, or one of `numbers`, is below 1.
+        :exc:`ValueError`
+            If `count` is below 1.
+        :exc:`ValueError`
+            If `tab` has no :attr:`SpreadsheetTab.spreadsheet_id`, eg. a tab built by hand.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If the spreadsheet no longer has the tab.
+        :exc:`ValueError`
+            If the API response leaves out the tab. A successful call never sends that response.
+
+        """
+        if start is None and numbers is None:
+            raise ValueError("Pass `start` for a block of rows, or `numbers` for sheet row numbers.")
+        if start is not None and numbers is not None:
+            raise ValueError(f"Pass either `start` or `numbers`. | Start: {start} | Numbers: {numbers}")
+        if start is not None and start < 1:
+            raise ValueError(f"`start` must be 1 or more, the sheet row number of the top row. | Value: {start}")
+        if numbers is not None and len(numbers) == 0:
+            return tab
+        if numbers is not None and min(numbers) < 1:
+            raise ValueError(f"Every one of `numbers` must be 1 or more. | Value: {numbers}")
+        if count < 1:
+            raise ValueError(f"`count` must be 1 or more. | Value: {count}")
+
+        # Each block is (first sheet row, number of rows). The bottom block goes first, so the numbers above it stay put.
+        blocks: list[tuple[int, int]] = [(start, count)] if start is not None else []
+        if numbers is not None:
+            blocks = [(row, 1) for row in sorted(set(numbers), reverse=True)]
+
+        # The API counts rows from 0 and leaves out the end row, eg. sheet rows 5 and 6 are 4 up to 6.
+        requests: list[SheetsRequestTyped] = [
+            {
+                "deleteDimension": {
+                    "range": {"sheetId": tab.sheet_id, "dimension": "ROWS", "startIndex": first - 1, "endIndex": first - 1 + size},
+                },
+            }
+            for first, size in blocks
+        ]
+        res: BatchUpdateSpreadsheetResponseTyped = self._batch_update(spreadsheet_id=self._spreadsheet_id(tab), requests=requests)
+        return self._updated_tab(res=res, tab=tab)
+
+    def delete_tab(self, tab: SpreadsheetTab) -> Spreadsheet:
+        """Delete a tab and everything on it.
+
+        Parameters
+        ----------
+        tab : :class:`SpreadsheetTab`
+            The tab to delete, from :attr:`Spreadsheet.tabs` or :meth:`Spreadsheet.find_tab`.
+
+        Returns
+        -------
+        :class:`Spreadsheet`
+            The spreadsheet after the change, without the deleted tab.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If `tab` has no :attr:`SpreadsheetTab.spreadsheet_id`, eg. a tab built by hand.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If the spreadsheet no longer has the tab.
+        :exc:`HttpError`
+            If the spreadsheet has no other tab. The API refuses to delete a spreadsheet's last tab.
+
+        """
+        res: BatchUpdateSpreadsheetResponseTyped = self._batch_update(
+            spreadsheet_id=self._spreadsheet_id(tab),
+            requests=[{"deleteSheet": {"sheetId": tab.sheet_id}}],
+        )
+        return Spreadsheet(**res["updatedSpreadsheet"])
+
+    def fit_columns(self, tab: SpreadsheetTab) -> SpreadsheetTab:
         """Fit the width of every column on a tab to its content.
 
         Parameters
@@ -2116,8 +2246,8 @@ class SheetsService(GoogleService):
 
         Returns
         -------
-        :class:`Spreadsheet`
-            The spreadsheet after the change.
+        :class:`SpreadsheetTab`
+            The tab after the change. Keep it for the next call.
 
         Raises
         ------
@@ -2127,6 +2257,8 @@ class SheetsService(GoogleService):
             If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
         :exc:`HttpError`
             If the spreadsheet no longer has the tab.
+        :exc:`ValueError`
+            If the API response leaves out the tab. A successful call never sends that response.
 
         """
         # No `endIndex` means the resize runs to the last column of the tab.
@@ -2134,9 +2266,9 @@ class SheetsService(GoogleService):
             spreadsheet_id=self._spreadsheet_id(tab),
             requests=[{"autoResizeDimensions": {"dimensions": {"sheetId": tab.sheet_id, "dimension": "COLUMNS", "startIndex": 0}}}],
         )
-        return Spreadsheet(**res["updatedSpreadsheet"])
+        return self._updated_tab(res=res, tab=tab)
 
-    def format_header(self, tab: SpreadsheetTab) -> Spreadsheet:
+    def format_header(self, tab: SpreadsheetTab) -> SpreadsheetTab:
         """Bold the first row of a tab and freeze it. A frozen row stays in view while scrolling.
 
         Parameters
@@ -2146,8 +2278,8 @@ class SheetsService(GoogleService):
 
         Returns
         -------
-        :class:`Spreadsheet`
-            The spreadsheet after the change.
+        :class:`SpreadsheetTab`
+            The tab after the change, with its frozen header row.
 
         Raises
         ------
@@ -2157,6 +2289,8 @@ class SheetsService(GoogleService):
             If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
         :exc:`HttpError`
             If the spreadsheet no longer has the tab.
+        :exc:`ValueError`
+            If the API response leaves out the tab. A successful call never sends that response.
 
         """
         # `fields` limits each change to the one setting. The rest of the row's format and the tab's properties are left alone.
@@ -2176,7 +2310,7 @@ class SheetsService(GoogleService):
             },
         ]
         res: BatchUpdateSpreadsheetResponseTyped = self._batch_update(spreadsheet_id=self._spreadsheet_id(tab), requests=requests)
-        return Spreadsheet(**res["updatedSpreadsheet"])
+        return self._updated_tab(res=res, tab=tab)
 
     def get_spreadsheet(self, spreadsheet_id: str) -> Spreadsheet:
         """Get the details of a spreadsheet: its title, URL and tabs.
@@ -2252,6 +2386,239 @@ class SheetsService(GoogleService):
             )
         )
         return SpreadsheetValues(**request.execute())
+
+    def insert_rows(
+        self,
+        tab: SpreadsheetTab,
+        start: int,
+        rows: Union[Sequence[Sequence[Union[str, int, float, bool]]], None] = None,
+        count: int = 1,
+        inherit_format: bool = True,
+        value_input: SheetsValueInputEnum = SheetsValueInputEnum.user_entered,
+    ) -> SpreadsheetTab:
+        """Insert rows into a tab at a sheet row number, and write values into them. The rows below move down.
+
+        Formulas follow the rows that moved, eg. "=SUM(C2:C5)" becomes "=SUM(C2:C6)" when a row is inserted at row 3.
+        A formula's range only grows for rows inserted inside the range, eg. rows inserted at a "Total" row land below
+        the range of its "=SUM(C2:C5)", and the formula still sums C2:C5.
+
+        By default the new rows copy the format of the row above them, eg. its checkboxes and currency.
+        - At row 1, the format comes from the row below.
+        - Under a frozen row, eg. a header bolded by :meth:`format_header`, the format comes from the row below.
+          The frozen row count comes from `tab` as it was read. After freezing rows another way, read the spreadsheet again.
+        - An insert at the top of the tab grows the frozen area, eg. from 1 frozen row to 2.
+
+        .. note::
+            The new rows copy whatever format the neighbouring row has, eg. a bold "Total" row or a filled background,
+            without its values. Pass `inherit_format=False` when that format doesn't fit.
+
+        Parameters
+        ----------
+        tab : :class:`SpreadsheetTab`
+            The tab to insert rows into, from :attr:`Spreadsheet.tabs` or :meth:`Spreadsheet.find_tab`.
+        start : :class:`int`
+            The sheet row number the first new row gets, 1 for the top of the tab.
+            - The row at `start` and the rows below it move down.
+        rows : Sequence[Sequence[:class:`str` | :class:`int` | :class:`float` | :class:`bool`]] | None, optional
+            The values to write into the new rows, each a list of cell values starting in column A, by default None.
+            - One new row is inserted for each entry.
+            - `count` is ignored when `rows` is given.
+            - None inserts `count` empty rows.
+            - The values are written after the insert. If that write fails, its :exc:`HttpError` is raised and the new rows
+              stay in the tab, empty. :meth:`update_values` can write them again.
+        count : :class:`int`, optional
+            The number of empty rows to insert, by default 1. It's only read when no values are given.
+        inherit_format : :class:`bool`, optional
+            If the new rows copy the format of a neighbouring row, by default True.
+            - False gives plain rows, without the format, checkboxes or dropdowns of the rows around them.
+        value_input : :class:`SheetsValueInputEnum`, optional
+            How the spreadsheet reads the values of `rows`, by default :attr:`SheetsValueInputEnum.user_entered`.
+
+        Returns
+        -------
+        :class:`SpreadsheetTab`
+            The tab after the rows were inserted, eg. with more frozen rows after an insert at row 1.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If `start` is below 1.
+        :exc:`ValueError`
+            If `rows` is an empty list.
+        :exc:`ValueError`
+            If `rows` is None and `count` is below 1.
+        :exc:`ValueError`
+            If `tab` has no :attr:`SpreadsheetTab.spreadsheet_id`, eg. a tab built by hand.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If the spreadsheet no longer has the tab.
+        :exc:`ValueError`
+            If the API response leaves out the tab. A successful call never sends that response.
+
+        """
+        if start < 1:
+            raise ValueError(f"`start` must be 1 or more, the sheet row number of the top row. | Value: {start}")
+        if rows is not None and len(rows) == 0:
+            raise ValueError("`rows` must hold at least 1 row. Pass `rows=None` to insert empty rows.")
+        if rows is None and count < 1:
+            raise ValueError(f"`count` must be 1 or more. | Value: {count}")
+
+        spreadsheet_id: str = self._spreadsheet_id(tab)
+        row_count: int = len(rows) if rows is not None else count
+        # The API counts rows from 0 and leaves out the end row, eg. 2 rows inserted at sheet row 5 are 4 up to 6.
+        new_rows: GridRangeTyped = {"sheetId": tab.sheet_id, "startRowIndex": start - 1, "endRowIndex": start - 1 + row_count}
+        # Row 1 has no row above it, and a frozen row above is usually a header. Both copy the row below instead.
+        inherit_from_before: bool = start - 1 > tab.grid_properties.get("frozenRowCount", 0)
+        requests: list[SheetsRequestTyped] = [
+            {
+                "insertDimension": {
+                    "range": {"sheetId": tab.sheet_id, "dimension": "ROWS", "startIndex": start - 1, "endIndex": start - 1 + row_count},
+                    "inheritFromBefore": inherit_from_before,
+                },
+            },
+        ]
+        if inherit_format is False:
+            # With no format given, the whole `userEnteredFormat` in `fields` clears the format the new rows copied.
+            requests.append({"repeatCell": {"range": new_rows, "cell": {}, "fields": "userEnteredFormat"}})
+            # A data validation with no rule clears the copied checkboxes and dropdowns.
+            requests.append({"setDataValidation": {"range": new_rows}})
+        res: BatchUpdateSpreadsheetResponseTyped = self._batch_update(spreadsheet_id=spreadsheet_id, requests=requests)
+
+        if rows is not None:
+            self.update_values(tab=tab, rows=rows, cells=f"A{start}", value_input=value_input)
+        return self._updated_tab(res=res, tab=tab)
+
+    def rename_tab(self, tab: SpreadsheetTab, title: str) -> SpreadsheetTab:
+        """Rename a tab.
+
+        Use the returned tab for the calls after the rename. :meth:`get_values`, :meth:`update_values` and the other
+        methods that read or write cells find a tab by its name.
+        - The `tab` passed in keeps its earlier name, so a later call with it raises :exc:`HttpError`.
+
+        Parameters
+        ----------
+        tab : :class:`SpreadsheetTab`
+            The tab to rename, from :attr:`Spreadsheet.tabs` or :meth:`Spreadsheet.find_tab`.
+        title : :class:`str`
+            The new name of the tab.
+
+        Returns
+        -------
+        :class:`SpreadsheetTab`
+            The renamed tab, with the new name and the spreadsheet's ID.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If `tab` has no :attr:`SpreadsheetTab.spreadsheet_id`, eg. a tab built by hand.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If the spreadsheet no longer has the tab.
+        :exc:`HttpError`
+            If another tab of the spreadsheet is already named `title`.
+        :exc:`ValueError`
+            If the API response leaves out the tab. A successful call never sends that response.
+
+        """
+        # `fields` limits the change to the name. The rest of the tab's properties are left alone.
+        res: BatchUpdateSpreadsheetResponseTyped = self._batch_update(
+            spreadsheet_id=self._spreadsheet_id(tab),
+            requests=[{"updateSheetProperties": {"properties": {"sheetId": tab.sheet_id, "title": title}, "fields": "title"}}],
+        )
+        return self._updated_tab(res=res, tab=tab)
+
+    def update_cell(
+        self,
+        tab: SpreadsheetTab,
+        cell: str,
+        value: Union[str, int, float, bool],  # noqa: PYI041 - Typed like a cell of `update_values()`.
+        value_input: SheetsValueInputEnum = SheetsValueInputEnum.user_entered,
+    ) -> SpreadsheetUpdate:
+        """Overwrite a single cell on a tab.
+
+        Find the cell's column with :meth:`SpreadsheetValues.column` and its row with :meth:`SpreadsheetValues.find_row`.
+
+        Parameters
+        ----------
+        tab : :class:`SpreadsheetTab`
+            The tab to write, from :attr:`Spreadsheet.tabs` or :meth:`Spreadsheet.find_tab`.
+        cell : :class:`str`
+            The cell to write, in A1 notation without the tab's name, eg. "D3".
+        value : :class:`str` | :class:`int` | :class:`float` | :class:`bool`
+            The value to write.
+            - A :class:`bool` is written as the value TRUE or FALSE. A cell with a checkbox shows the checkbox ticked or cleared.
+        value_input : :class:`SheetsValueInputEnum`, optional
+            How the spreadsheet reads the value, by default :attr:`SheetsValueInputEnum.user_entered`.
+
+        Returns
+        -------
+        :class:`SpreadsheetUpdate`
+            The cell that was written, in :attr:`SpreadsheetUpdate.updated_range`.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If `tab` has no :attr:`SpreadsheetTab.spreadsheet_id`, eg. a tab built by hand.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If `cell` isn't valid A1 notation.
+        :exc:`HttpError`
+            If the spreadsheet no longer has the tab.
+
+        """
+        return self.update_values(tab=tab, rows=[[value]], cells=cell, value_input=value_input)
+
+    def update_cells(
+        self,
+        tab: SpreadsheetTab,
+        cells: Mapping[str, Union[str, int, float, bool]],
+        value_input: SheetsValueInputEnum = SheetsValueInputEnum.user_entered,
+    ) -> list[SpreadsheetUpdate]:
+        """Overwrite several cells on a tab in one request, eg. tick a column of checkboxes.
+
+        Build each cell's A1 notation with :meth:`SpreadsheetValues.column` and :meth:`SpreadsheetValues.find_row`.
+
+        Parameters
+        ----------
+        tab : :class:`SpreadsheetTab`
+            The tab to write, from :attr:`Spreadsheet.tabs` or :meth:`Spreadsheet.find_tab`.
+        cells : Mapping[:class:`str`, :class:`str` | :class:`int` | :class:`float` | :class:`bool`]
+            The value for each cell, keyed by the cell in A1 notation without the tab's name, eg. `{"C2": True, "C5": True}`.
+            - A :class:`bool` is written as the value TRUE or FALSE. A cell with a checkbox shows the checkbox ticked or cleared.
+            - An empty mapping writes nothing and sends no request.
+        value_input : :class:`SheetsValueInputEnum`, optional
+            How the spreadsheet reads the values, by default :attr:`SheetsValueInputEnum.user_entered`.
+
+        Returns
+        -------
+        list[:class:`SpreadsheetUpdate`]
+            One result for each entry of `cells`, in the same order. An empty list when `cells` is empty.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If `tab` has no :attr:`SpreadsheetTab.spreadsheet_id`, eg. a tab built by hand.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If a key of `cells` isn't valid A1 notation. Nothing is written then.
+        :exc:`HttpError`
+            If the spreadsheet no longer has the tab.
+
+        """
+        if not cells:
+            return []
+
+        body: BatchUpdateValuesRequestTyped = {
+            "valueInputOption": value_input.value,
+            "data": [{"range": tab.a1(cell), "values": [[value]]} for cell, value in cells.items()],
+        }
+        request: HttpRequest = self.service.spreadsheets().values().batchUpdate(spreadsheetId=self._spreadsheet_id(tab), body=body)
+        res: BatchUpdateValuesResponseTyped = request.execute()
+        return [SpreadsheetUpdate(**response) for response in res.get("responses", [])]
 
     def update_values(
         self,

@@ -39,9 +39,44 @@ __all__ = (
     "SpreadsheetTab",
     "SpreadsheetUpdate",
     "SpreadsheetValues",
+    "column_letter",
 )
 
 LOGGER: logging.Logger = logging.getLogger(__name__)
+
+
+def column_letter(index: int) -> str:
+    """Turn a column's position into its letters in A1 notation, eg. 0 into "A" and 26 into "AA".
+
+    For a header's letters, :meth:`SpreadsheetValues.column` does the lookup, eg. `rows.column("Bought")`.
+
+    Parameters
+    ----------
+    index : :class:`int`
+        The position of the column, 0 for column A.
+
+    Returns
+    -------
+    :class:`str`
+        The column's letters, eg. "A", "Z", "AA" or "ZZ".
+
+    Raises
+    ------
+    :exc:`ValueError`
+        If `index` is below 0.
+
+    """
+    if index < 0:
+        raise ValueError(f"`index` must be 0 or more. | Value: {index}")
+
+    letters: str = ""
+    # Column letters count in base 26 with no zero digit, eg. "Z" then "AA".
+    # We count from 1 and take 1 off before each step.
+    number: int = index + 1
+    while number > 0:
+        number, remainder = divmod(number - 1, 26)
+        letters = chr(ord("A") + remainder) + letters
+    return letters
 
 
 class Spreadsheet:
@@ -140,7 +175,8 @@ class SpreadsheetTab:
     title : :class:`str`
         The name of the tab, the text on the tab itself, as it was when the tab was read.
         - The values methods of :class:`gap.services.SheetsService` find the tab by this name.
-          After the tab is renamed, read the spreadsheet again with :meth:`gap.services.SheetsService.get_spreadsheet`.
+          After :meth:`gap.services.SheetsService.rename_tab`, use the returned tab.
+          After a rename made elsewhere, read the spreadsheet again with :meth:`gap.services.SheetsService.get_spreadsheet`.
     index : :class:`int`
         The position of the tab, 0 for the first tab.
     grid_properties : :class:`GridPropertiesTyped`
@@ -204,8 +240,9 @@ class SpreadsheetTab:
 class SpreadsheetUpdate:
     """The result of writing, appending or clearing a range.
 
-    Built from the response of :meth:`gap.services.SheetsService.update_values`,
-    :meth:`gap.services.SheetsService.append_values` or :meth:`gap.services.SheetsService.clear_values`.
+    Built from the response of :meth:`gap.services.SheetsService.update_values`, :meth:`gap.services.SheetsService.update_cell`,
+    :meth:`gap.services.SheetsService.update_cells`, :meth:`gap.services.SheetsService.append_values` or
+    :meth:`gap.services.SheetsService.clear_values`.
 
     Parameters
     ----------
@@ -273,6 +310,7 @@ class SpreadsheetValues:
     https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values
 
     Index it like a list of rows, eg. `rows[0]` for the first row.
+    Find a sheet row number with :meth:`find_row`, and a header's column letters with :meth:`column`.
 
     Parameters
     ----------
@@ -293,12 +331,16 @@ class SpreadsheetValues:
         - Rows are padded to the length of the longest row. The API leaves out the empty cells at the end of a row,
           and they are added back as "".
         - An empty range reads as an empty list.
+    first_row : :class:`int`
+        The sheet row number of the first row in :attr:`values`, eg. 5 for a read of "A5:C".
+        - Number the rows read with `enumerate(rows.values, start=rows.first_row)`.
 
     """
 
     range: str
     major_dimension: str
     values: list[list[Union[str, int, float, bool]]]
+    first_row: int
 
     def __init__(self, **kwargs: Any) -> None:
         self._raw: dict[str, Any] = kwargs
@@ -311,6 +353,96 @@ class SpreadsheetValues:
         # New lists, so `_raw` keeps the rows exactly as the API sent them.
         width: int = max((len(row) for row in self.values), default=0)
         self.values = [[*row, *[""] * (width - len(row))] for row in self.values]
+
+        # The range ends in its cells, eg. "'Tools'!C5:E". We split on the last "!", because a tab name can hold a "!" too.
+        # A range without a row number starts at row 1, and a range without column letters starts at column A.
+        first_cell: str = self.range.rpartition("!")[2].partition(":")[0] if "!" in self.range else ""
+        digits: str = "".join([character for character in first_cell if character.isdigit()])
+        self.first_row = int(digits) if digits else 1
+        # Column letters count in base 26 with no zero digit, eg. "AA" is column 27.
+        column_number: int = 0
+        for letter in first_cell.upper():
+            if letter.isalpha():
+                column_number = column_number * 26 + ord(letter) - ord("A") + 1
+        self._first_column: int = max(column_number - 1, 0)
+
+    def _header_position(self, column: str) -> int:
+        header_row: list[Union[str, int, float, bool]] = self.values[0] if self.values else []
+        headers: list[Union[str, int, float, bool]] = [cell.strip() if isinstance(cell, str) else cell for cell in header_row]
+        if column.strip() not in headers:
+            raise KeyError(f"The first row read has no header named `column`. | Column: {column} | Headers: {header_row}")
+        return headers.index(column.strip())
+
+    def column(self, column: str) -> str:
+        """Give the column letters of a header in the first row read, eg. "C" for "Bought".
+
+        The letters count from column A of the tab, wherever the read started, eg. a read of "C1:E" puts its first header at "C".
+        Join the letters and a row number from :meth:`find_row` into a cell, eg. `f"{rows.column('Bought')}{row}"`.
+
+        Parameters
+        ----------
+        column : :class:`str`
+            The header, as the first row read shows it, eg. "Bought".
+
+        Returns
+        -------
+        :class:`str`
+            The column letters, eg. "C".
+
+        Raises
+        ------
+        :exc:`KeyError`
+            If the first row read has no header named `column`.
+
+        """
+        return column_letter(self._first_column + self._header_position(column))
+
+    def find_row(self, column: str, value: Union[str, int, float, bool]) -> Union[int, None]:  # noqa: PYI041 - Typed like a cell of `values`.
+        """Find the first row whose cell under a header holds a value, and give its sheet row number.
+
+        The first row read is the header row. The search starts on the row below it.
+        - Text is compared without the whitespace around it, eg. " Milk " matches "Milk".
+        - Case counts, eg. "milk" doesn't match "Milk".
+        - A :class:`bool` only matches a checkbox's TRUE or FALSE, eg. True doesn't match 1.
+        - The row number counts from the top of the tab, like the numbers down the side of the spreadsheet.
+          A read of "A5:C" puts its header row at 5, and its first row below the header at 6.
+        - The number goes straight into :meth:`gap.services.SheetsService.delete_rows`.
+          Join it with the letters from :meth:`column` into a cell, eg. `f"{rows.column('Bought')}{row}"`.
+        - Inserting or deleting rows above the found row puts its number out of date. Read the rows again before the next find.
+        - Only the first match is returned. For every match, number the rows with :attr:`first_row`.
+
+        Parameters
+        ----------
+        column : :class:`str`
+            The header of the column to search, as the first row read shows it, eg. "Item".
+        value : :class:`str` | :class:`int` | :class:`float` | :class:`bool`
+            The value to find, eg. "Milk".
+
+        Returns
+        -------
+        :class:`int` | None
+            The sheet row number of the first match, or None if no cell below the header holds `value`.
+
+        Raises
+        ------
+        :exc:`KeyError`
+            If the first row read has no header named `column`.
+
+        """
+        position: int = self._header_position(column)
+        target: Union[str, int, float, bool] = value.strip() if isinstance(value, str) else value
+        for offset, row in enumerate(iterable=self.values[1:], start=1):
+            cell: Union[str, int, float, bool] = row[position]
+            if isinstance(cell, str):
+                cell = cell.strip()
+
+            # Python counts True as 1, so a checkbox only matches a bool.
+            if isinstance(cell, bool) != isinstance(target, bool):
+                continue
+            if cell == target:
+                return self.first_row + offset
+
+        return None
 
     def __getitem__(self, index: int) -> list[Union[str, int, float, bool]]:
         return self.values[index]

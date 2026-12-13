@@ -236,6 +236,10 @@ class SheetsValuesResource(Resource):
     def append(self, **kwargs: Any) -> HttpRequest:
         return super().append(**kwargs)  # type: ignore[misc]
 
+    def batchUpdate(self, **kwargs: Any) -> HttpRequest:
+        """Write several ranges in one request."""
+        return super().batchUpdate(**kwargs)  # type: ignore[misc]
+
     def clear(self, **kwargs: Any) -> HttpRequest:
         return super().clear(**kwargs)  # type: ignore[misc]
 
