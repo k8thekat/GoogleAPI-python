@@ -1,3 +1,109 @@
+# Version - 6.2.0 - [c2e4efa](https://github.com/k8thekat/GoogleAPI-python/commit/c2e4efa)
+## Release notes
+- `SheetsService` inserts and deletes rows, renames and deletes tabs, and writes cells with `update_cell()` and `update_cells()`.
+- `format_header()` and `fit_columns()` return the changed `SpreadsheetTab` instead of the `Spreadsheet`. Keep it, eg. `tab = sheets.format_header(tab=tab)`.
+- A method that changes a tab returns that tab as it now is, eg. `insert_rows()`, `delete_rows()` and `rename_tab()`.
+- `insert_rows()` copies the format of the row above, eg. checkboxes and currency. Under a frozen header it copies the row below, and `inherit_format=False` inserts plain rows.
+- `rename_tab()` returns the renamed tab. Use it for the calls after the rename, because the methods that read or write cells find a tab by its name.
+- `SpreadsheetValues.find_row()` gives the sheet row number of a value under a header, and `SpreadsheetValues.column()` gives a header's column letters.
+- `SpreadsheetValues.first_row` numbers the rows read, eg. `enumerate(rows.values, start=rows.first_row)`.
+- `delete_rows(numbers=[...])` deletes several rows in one request, and `update_cells()` writes several cells in one request.
+- A formula's range only grows for rows inserted inside it. Rows inserted at a "Total" row stay out of its `=SUM(...)`.
+- `SheetsService` creates spreadsheets and tabs, reads, overwrites, appends to and clears ranges, and bolds and freezes a header row.
+- `SheetsService.get_values()` reads numbers and checkboxes as real values, eg. `60` and `True`. Read with `value_render=SheetsValueRenderEnum.formula` to write rows back with their formulas.
+- The `SheetsService` methods take just the tab, which carries its spreadsheet's ID, plus `cells` in A1 notation without the tab's name. Find a tab of an existing spreadsheet with `Spreadsheet.find_tab()`.
+- `GoogleService.sign_in()` signs in once on a machine without a browser, eg. a server you reach over SSH. It prints a link, and you paste the address the browser lands on back into the terminal. An `ssh -L` tunnel skips the paste. All the services have it.
+- `SheetsService` signs in with the `drive.file` scope, which only reaches the spreadsheets gap created. To widen it, set `SheetsService.SCOPES`, delete `sheets_token.json` and sign in again.
+
+## Sheets row and tab editing
+- *Claude AI-Assisted*
+- Added row and tab editing to `SheetsService`.
+- Added an offline test suite.
+- Bumped the version to `6.2.0`.
+
+### gap/services.py
+- Added `delete_rows()`, `insert_rows()`, `rename_tab()`, `delete_tab()`, `update_cell()` and `update_cells()`.
+	- `insert_rows()` writes its rows after the insert, a second request.
+	- `delete_rows()` takes a block from `start`, or a list of row numbers.
+	- `delete_rows()` with no row numbers and `update_cells()` with no cells send no request.
+- Returned the changed tab from the methods that change a tab.
+	- `format_header()` and `fit_columns()` returned the `Spreadsheet` before.
+
+### gap/_sheets.py
+- Added `column_letter()`, `SpreadsheetValues.find_row()`, `column()` and `first_row`.
+	- They count from the top left of the tab, wherever the read started.
+- Updated the docstrings that pointed at a fresh read after a rename.
+
+### gap/_types.py
+- Added the request types for inserting, deleting and clearing validation.
+- Added the types of a batch values write.
+
+### gap/_resources.py
+- Added `batchUpdate` to the values shim.
+
+### gap/modules.py
+- Exported `column_letter`.
+
+### gap/__init__.py
+- Bumped the version to `6.2.0`.
+
+### README.md
+- Added an "Editing rows and tabs" section.
+
+### tests/
+- Added pytest tests against a stand-in for Google's client.
+
+### pyproject.toml
+- Added pytest to the `dev` group, and the pytest settings.
+- Added the test folder to the landing check and its lint ignores.
+
+### uv.lock
+- Locked pytest.
+
+## Google Sheets service
+- *Claude AI-Assisted*
+- Added `SheetsService` for the Google Sheets v4 API.
+- Bumped the version to `6.1.0`.
+
+### gap/services.py
+- Added `SheetsService` and its nine endpoint methods.
+	- A failed request raises its `HttpError`.
+	- The methods that work on a tab take the `SpreadsheetTab` and `cells`.
+	- `get_values()` takes `value_render`, and reads real numbers and bools by default.
+- Added `GoogleService.sign_in()`, a sign-in for a machine without a browser.
+	- It takes the pasted address, or the redirect through an `ssh -L` tunnel.
+- Moved finding the client secret and saving the token into `_client_secret()` and `_save_token()`.
+	- `_authorize()` and `sign_in()` share them.
+
+### gap/_sheets.py
+- Added the `Spreadsheet`, `SpreadsheetTab`, `SpreadsheetUpdate` and `SpreadsheetValues` models.
+	- `SpreadsheetTab` carries its spreadsheet's ID and quotes its own A1 ranges with `a1()`.
+	- `Spreadsheet.find_tab()` finds a tab by its name.
+	- `SpreadsheetValues` indexes like a list of rows, and pads short rows with "".
+
+### gap/_types.py
+- Added TypedDicts for the Sheets request and response shapes.
+
+### gap/_resources.py
+- Added the Sheets Resource typing shims.
+
+### gap/_enums.py
+- Added `SheetsValueInputEnum` for `RAW` and `USER_ENTERED` writes.
+- Added `SheetsValueRenderEnum` for unformatted, formatted and formula reads.
+
+### gap/modules.py
+- Re-exported the Sheets models and Resource shims.
+
+### gap/__init__.py
+- Bumped `__version__` and `version_info` to 6.1.0.
+
+### README.md
+- Added a Sheets usage section and services table row.
+- Added signing in on a remote machine.
+
+### CLAUDE.md
+- Added `SheetsService` and `_sheets.py` to the architecture notes.
+
 # Version - 6.0.0 - [aff87d3](https://github.com/k8thekat/GoogleAPI-python/commit/aff87d3)
 ## Release notes
 - BREAKING: `EventsDraft` no longer sets `color_id`, `event_type` and `reminders` on its own, and `EventsDraft.to_dict()` leaves them out. Set them on the draft to read them back. `CalendarService.create_event()` still fills them in when the draft leaves them unset.
