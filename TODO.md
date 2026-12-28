@@ -4,9 +4,10 @@ A small todo list local to the project.
 Completed work isn't tracked here, `CHANGELOG.md` is the record.
 
 ## General
-- No test suite. `unit_test.py` in AMPAPI_Python is the pattern to copy.
-    - The OAuth flow needs mocking out.
-    - The first test is the `to_camel_case(to_snake_case(key)) == key` round trip over every key in `_types.py`. A break there drops fields from request bodies without an error.
+- The offline tests in `tests/` cover `SheetsService` and its models only. Run them with `.venv/bin/python -m pytest -q`.
+    - Calendar, Mail and Keep have no tests. The Sheets fixtures skip the sign in with `SheetsService.__new__` and a stub in place of the built service, and the other services can do the same.
+    - The sign in itself, `GoogleService.sign_in()` and the OAuth flow, has no test.
+    - Add the `to_camel_case(to_snake_case(key)) == key` round trip over every key in `_types.py`. A break there drops fields from request bodies without an error.
 - No `docs/` or Read the Docs setup. AMPAPI_Python and Python_Template have both.
 - `protobuf` moved from 6.30.2 to 7.35.1 with the floors bump. Confirm a live Calendar or Gmail call has gone through it.
 
