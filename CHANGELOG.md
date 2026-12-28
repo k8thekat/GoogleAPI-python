@@ -1,3 +1,61 @@
+# Version - 6.3.0 - [447c903](https://github.com/k8thekat/GoogleAPI-python/commit/447c903)
+- *Claude AI-Assisted*
+
+## Release notes
+- `SheetsService` formats cells, sets column widths and merges cells. It adds checkboxes, dropdowns, banding, borders and highlights.
+- `format_cells()` changes only the settings you pass, eg. `bold=True` keeps a currency format. A setting left as None stays as it is.
+- The formatting methods take colours as "#RGB" or "#RRGGBB", and `cells=""` names the whole tab.
+- `SpreadsheetTab.grid_range(cells)` turns A1 notation into the grid range a raw `batchUpdate` request takes.
+- `column_ranges(header)` gives the cells under each header, eg. `{"Tool": "A2:A"}`, ready for a formatting method's `cells`.
+- `add_banding()` raises `HttpError` over a banded cell. Pass `replace=True` to remove the tab's banding first.
+- `add_dropdown(strict=True)` refuses a value typed in Sheets that isn't in the list. A value written through gap is accepted.
+
+## Sheets formatting
+- Added formatting methods to `SheetsService`.
+
+### __init__.py
+- Bumped the version to 6.3.0.
+
+### _enums.py
+- Added `SheetsAlignEnum`, `SheetsVerticalAlignEnum` and `SheetsWrapEnum`.
+- Added `SheetsNumberFormatEnum` and `SheetsBorderEnum`.
+
+### _sheets.py
+- Added `column_ranges()` for the cells under each header.
+- Added `SpreadsheetTab.grid_range()` for cells in A1 notation.
+
+### _types.py
+- Added TypedDicts for the formatting requests.
+- Extended `CellFormatTyped`, `TextFormatTyped` and `SheetsRequestTyped`.
+
+### modules.py
+- Exported `column_ranges`.
+
+### services.py
+- Added `format_cells()`, `set_column_widths()` and `merge_cells()`.
+- Added `add_checkboxes()`, `add_dropdown()` and `clear_validation()`.
+- Added `add_banding()`, `add_borders()` and `add_highlight()`.
+- Added `clear_format()`.
+
+### README.md
+- Added a "Formatting" section.
+
+### tests
+- Added tests for the formatting methods and parsers.
+- Moved `batch_requests()` into `conftest.py`.
+- Added a `spreadsheets().get` stub.
+
+## neko_devkit 0.5.0
+
+### pyproject.toml
+- Moved the neko_devkit pin to v0.5.0.
+
+### uv.lock
+- Updated neko_devkit to v0.5.0.
+
+### .github/workflows/changelog.yml
+- Moved the neko_devkit pin to v0.5.0.
+
 # Version - 6.2.0 - [c2e4efa](https://github.com/k8thekat/GoogleAPI-python/commit/c2e4efa)
 ## Release notes
 - `SheetsService` inserts and deletes rows, renames and deletes tabs, and writes cells with `update_cell()` and `update_cells()`.
