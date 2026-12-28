@@ -101,6 +101,10 @@ class StubSpreadsheets:
         }
         return StubRequest(response=response)
 
+    def get(self, **kwargs: Any) -> StubRequest:
+        self.recorder.calls.append(("spreadsheets.get", kwargs))
+        return StubRequest(response=self.recorder.spreadsheet)
+
     def values(self) -> StubValues:
         return StubValues(recorder=self.recorder)
 
@@ -108,7 +112,7 @@ class StubSpreadsheets:
 class SheetsRecorder:
     """Stands in for the root Sheets service, and records the calls made through it.
 
-    Set `spreadsheet` for what a batchUpdate answers with, and `values` for the rows a read answers with.
+    Set `spreadsheet` for what a batchUpdate or a get answers with, and `values` for the rows a read answers with.
     """
 
     def __init__(self) -> None:
@@ -122,6 +126,15 @@ class SheetsRecorder:
 
     def spreadsheets(self) -> StubSpreadsheets:
         return StubSpreadsheets(recorder=self)
+
+
+def batch_requests(recorder: SheetsRecorder) -> list[dict[str, Any]]:
+    # The requests of the only batchUpdate sent, after checking its spreadsheet ID and `includeSpreadsheetInResponse`.
+    batch_calls: list[dict[str, Any]] = [kwargs for name, kwargs in recorder.calls if name == "spreadsheets.batchUpdate"]
+    assert len(batch_calls) == 1
+    assert batch_calls[0]["spreadsheetId"] == SPREADSHEET_ID
+    assert batch_calls[0]["body"]["includeSpreadsheetInResponse"] is True
+    return batch_calls[0]["body"]["requests"]
 
 
 @pytest.fixture

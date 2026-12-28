@@ -359,6 +359,43 @@ tab = sheets.rename_tab(tab=tab, title="Groceries")
 
 `delete_tab()` deletes a tab and everything on it. Google refuses to delete a spreadsheet's last tab.
 
+### Formatting
+
+`column_ranges()` gives the cells under each header, so a format finds its column by the header's name:
+
+```python
+from gap import SheetsAlignEnum, SheetsNumberFormatEnum, column_ranges
+
+header = ["Tool", "Brand", "Price", "Bought", "Link"]
+rows = [header, ["Drop light", "", 25.5, False, ""], ["Retractable power cord", "Vevor", 60, False, ""]]
+
+spreadsheet = sheets.create_spreadsheet(title="Garage Tools", tab_titles=["Tools"])
+tab = spreadsheet.tabs[0]
+sheets.update_values(tab=tab, rows=rows)
+
+columns = column_ranges(header)  # {"Tool": "A2:A", "Brand": "B2:B", "Price": "C2:C", ...}
+tab = sheets.format_header(tab=tab)
+tab = sheets.format_cells(tab=tab, cells="A:E", align=SheetsAlignEnum.center)
+tab = sheets.format_cells(tab=tab, cells=columns["Price"], number_format=SheetsNumberFormatEnum.currency)
+tab = sheets.add_checkboxes(tab=tab, cells=columns["Bought"])
+# No `cells` bands the whole tab, and the rows added later are banded too.
+tab = sheets.add_banding(tab=tab)
+tab = sheets.set_column_widths(tab=tab, widths={"A": 222})
+```
+
+`format_cells()` changes only the settings you pass. `bold=True` on the price column keeps the column's currency format, and
+`bold=False` turns bold off. A call with nothing to change sends nothing.
+
+`add_dropdown()`, `add_borders()`, `add_highlight()`, `merge_cells()`, `clear_format()` and `clear_validation()`
+take `cells` the same way. `cells=""` names the whole tab, and whole columns and rows work too, eg. `"A:E"` and
+`"1:3"`. Colours are `"#RGB"` or `"#RRGGBB"` strings, eg. `fill_color="#B7E1CD"`.
+
+A cell holds only one banding, so a second `add_banding()` over it is refused. `add_banding(replace=True)` removes
+the tab's banding first.
+
+`add_dropdown(strict=True)` refuses a value typed in Sheets that isn't in the list. A value written through gap
+is accepted either way.
+
 > ⚠️ `SheetsService` uses the `drive.file` scope, which only reaches the spreadsheets it created.
 > To reach every spreadsheet on your account, set
 > `SheetsService.SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]` before building the service,

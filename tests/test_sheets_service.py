@@ -29,7 +29,7 @@ import pytest
 
 from gap import SheetsService, SheetsValueInputEnum, SheetsValueRenderEnum, Spreadsheet, SpreadsheetTab, SpreadsheetUpdate
 
-from .conftest import SPREADSHEET_ID, TAB_ID
+from .conftest import SPREADSHEET_ID, TAB_ID, batch_requests
 
 if TYPE_CHECKING:
     from .conftest import SheetsRecorder
@@ -42,15 +42,6 @@ def frozen_tab(frozen_rows: int) -> SpreadsheetTab:
         title="Tools",
         gridProperties={"rowCount": 1000, "frozenRowCount": frozen_rows},
     )
-
-
-def batch_requests(recorder: SheetsRecorder) -> list[dict[str, Any]]:
-    # The requests of the only batchUpdate sent, after checking its spreadsheet ID and `includeSpreadsheetInResponse`.
-    batch_calls: list[dict[str, Any]] = [kwargs for name, kwargs in recorder.calls if name == "spreadsheets.batchUpdate"]
-    assert len(batch_calls) == 1
-    assert batch_calls[0]["spreadsheetId"] == SPREADSHEET_ID
-    assert batch_calls[0]["body"]["includeSpreadsheetInResponse"] is True
-    return batch_calls[0]["body"]["requests"]
 
 
 # Delete rows.

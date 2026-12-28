@@ -34,8 +34,13 @@ __all__ = (
     "MailLabelListVisibilityEnum",
     "MailMessageListVisibilityEnum",
     "MailTypeEnum",
+    "SheetsAlignEnum",
+    "SheetsBorderEnum",
+    "SheetsNumberFormatEnum",
     "SheetsValueInputEnum",
     "SheetsValueRenderEnum",
+    "SheetsVerticalAlignEnum",
+    "SheetsWrapEnum",
 )
 
 
@@ -197,6 +202,100 @@ class MailLabelColorEnum(StrEnum):
     light_blue = "#6d9eeb"
 
 
+class SheetsAlignEnum(StrEnum):
+    """How Google Sheets lines up text across a cell.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/cells#horizontalalign
+
+    Enums
+    -----
+    left : str
+        The text starts at the left edge of the cell.
+    center : str
+        The text sits in the middle of the cell.
+    right : str
+        The text ends at the right edge of the cell.
+
+    """
+
+    left = "LEFT"
+    # The member hides `str.center()` on the members only. Plain strings keep it.
+    center = "CENTER"  # pyright: ignore[reportAssignmentType]
+    right = "RIGHT"
+
+
+class SheetsBorderEnum(StrEnum):
+    """The line style of a cell border in Google Sheets.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/cells#style
+
+    Enums
+    -----
+    dotted : str
+        A thin dotted line.
+    dashed : str
+        A thin dashed line.
+    solid : str
+        A thin solid line.
+    solid_medium : str
+        A medium solid line.
+    solid_thick : str
+        A thick solid line.
+    double : str
+        Two thin solid lines.
+    none : str
+        No line. It removes a border drawn earlier.
+
+    """
+
+    dotted = "DOTTED"
+    dashed = "DASHED"
+    solid = "SOLID"
+    solid_medium = "SOLID_MEDIUM"
+    solid_thick = "SOLID_THICK"
+    double = "DOUBLE"
+    none = "NONE"
+
+
+class SheetsNumberFormatEnum(StrEnum):
+    """How Google Sheets shows the number in a cell.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/cells#numberformattype
+
+    Each type shows the default pattern of the spreadsheet's locale.
+    A pattern passed with the type decides the display instead, eg. `"$"#,##0.00`.
+
+    Enums
+    -----
+    text : str
+        The value as plain text, eg. "1000.12".
+    number : str
+        A number, eg. "1,000.12".
+    percent : str
+        A percentage, eg. "10.12%".
+    currency : str
+        An amount of money, eg. "$1,000.12".
+    date : str
+        A date, eg. "9/26/2008".
+    time : str
+        A time of day, eg. "3:59:00 PM".
+    date_time : str
+        A date and a time, eg. "9/26/08 15:59:00".
+    scientific : str
+        A number in scientific notation, eg. "1.01E+03".
+
+    """
+
+    text = "TEXT"
+    number = "NUMBER"
+    percent = "PERCENT"
+    currency = "CURRENCY"
+    date = "DATE"
+    time = "TIME"
+    date_time = "DATE_TIME"
+    scientific = "SCIENTIFIC"
+
+
 class SheetsValueInputEnum(StrEnum):
     """How Google Sheets reads the values written to a range.
 
@@ -240,3 +339,45 @@ class SheetsValueRenderEnum(StrEnum):
     unformatted = "UNFORMATTED_VALUE"
     formatted = "FORMATTED_VALUE"
     formula = "FORMULA"
+
+
+class SheetsVerticalAlignEnum(StrEnum):
+    """How Google Sheets lines up text from the top to the bottom of a cell.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/cells#verticalalign
+
+    Enums
+    -----
+    top : str
+        The text sits at the top of the cell.
+    middle : str
+        The text sits halfway down the cell.
+    bottom : str
+        The text sits at the bottom of the cell.
+
+    """
+
+    top = "TOP"
+    middle = "MIDDLE"
+    bottom = "BOTTOM"
+
+
+class SheetsWrapEnum(StrEnum):
+    """What Google Sheets does with text longer than its cell is wide.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/cells#wrapstrategy
+
+    Enums
+    -----
+    overflow : str
+        The text runs on into the next cell while that cell is empty. A filled next cell cuts the text off.
+    clip : str
+        The text is cut off at the edge of the cell.
+    wrap : str
+        The text breaks onto more lines, and the row grows to fit them.
+
+    """
+
+    overflow = "OVERFLOW_CELL"
+    clip = "CLIP"
+    wrap = "WRAP"

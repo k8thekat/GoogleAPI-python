@@ -25,14 +25,15 @@ Software Foundation, 51 Franklin Street - Fifth Floor, Boston, MA
 from __future__ import annotations
 
 import logging
+import re
 from typing import TYPE_CHECKING, Any, Union
 
 from ._utils import to_snake_case
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
-    from ._types import GridPropertiesTyped, SpreadsheetPropertiesTyped
+    from ._types import GridPropertiesTyped, GridRangeTyped, SpreadsheetPropertiesTyped
 
 __all__ = (
     "Spreadsheet",
@@ -40,6 +41,7 @@ __all__ = (
     "SpreadsheetUpdate",
     "SpreadsheetValues",
     "column_letter",
+    "column_ranges",
 )
 
 LOGGER: logging.Logger = logging.getLogger(__name__)
@@ -77,6 +79,45 @@ def column_letter(index: int) -> str:
         number, remainder = divmod(number - 1, 26)
         letters = chr(ord("A") + remainder) + letters
     return letters
+
+
+def column_ranges(header: Sequence[str], first_row: int = 2) -> dict[str, str]:
+    """Give each header the cells under it in A1 notation, eg. `{"Tool": "A2:A", "Price": "B2:B"}`.
+
+    Works from the header list itself, before anything is written or read back.
+    Pass a range to the formatting methods of :class:`gap.services.SheetsService`, eg.
+    `sheets.add_checkboxes(tab=tab, cells=columns["Bought"])`.
+
+    Parameters
+    ----------
+    header : Sequence[:class:`str`]
+        The header row, starting in column A, eg. `["Tool", "Price", "Bought"]`.
+    first_row : :class:`int`, optional
+        The sheet row number each range starts at, by default 2, under a header in the first row.
+        - Each range runs from `first_row` down to the last row of the tab.
+
+    Returns
+    -------
+    dict[:class:`str`, :class:`str`]
+        The cells under each header, keyed by the header, eg. "C2:C" for the third header.
+
+    Raises
+    ------
+    :exc:`ValueError`
+        If two entries of `header` are the same name.
+    :exc:`ValueError`
+        If `first_row` is below 1.
+
+    """
+    if first_row < 1:
+        raise ValueError(f"`first_row` must be 1 or more, the sheet row number of the top row. | Value: {first_row}")
+    ranges: dict[str, str] = {}
+    for index, name in enumerate(iterable=header):
+        if name in ranges:
+            raise ValueError(f"Two entries of `header` are the same name. | Name: {name} | Value: {header}")
+        letters: str = column_letter(index)
+        ranges[name] = f"{letters}{first_row}:{letters}"
+    return ranges
 
 
 class Spreadsheet:
@@ -232,6 +273,81 @@ class SpreadsheetTab:
         # A1 notation escapes an apostrophe in a quoted tab name by doubling it.
         name: str = "'" + self.title.replace("'", "''") + "'"
         return f"{name}!{cells}" if cells else name
+
+    def grid_range(self, cells: str = "") -> GridRangeTyped:
+        """Turn cells of this tab in A1 notation into the grid range a raw `batchUpdate` request takes.
+
+        The formatting methods of :class:`gap.services.SheetsService` read their `cells` with this method.
+        - A request that gap has no method for can take the result as its `range`.
+
+        Parameters
+        ----------
+        cells : :class:`str`, optional
+            The cells in A1 notation without the tab's name, in either case, by default "".
+            - "" names the whole tab.
+            - "B5" names one cell, and "A1:C3" a block of cells.
+            - "A2:C" names the columns A to C from row 2 down.
+            - "C" and "A:E" name whole columns.
+            - "3", "1:3" and "101:" name whole rows. "101:" runs from row 101 down.
+
+        Returns
+        -------
+        :class:`GridRangeTyped`
+            The tab's ID and the cells as row and column indexes counted from 0.
+            - Each end index comes after the last cell, eg. "A1:C3" gives the rows 0 up to 3.
+            - A range open to the edge of the tab has no index on that side, eg. "A:E" has no row indexes.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If `cells` isn't A1 notation without the tab's name, eg. "A:3" or "Tools!A1".
+
+        """
+        grid: GridRangeTyped = {"sheetId": self.sheet_id}
+        if cells == "":
+            return grid
+
+        message: str = f'`cells` isn\'t A1 notation without the tab\'s name, eg. "B5", "A1:C3", "A2:C", "A:E" or "1:3". | Value: {cells}'
+        start, colon, end = cells.upper().partition(":")
+        start_match: Union[re.Match[str], None] = re.fullmatch(r"([A-Z]*)([0-9]*)", start)
+        end_match: Union[re.Match[str], None] = re.fullmatch(r"([A-Z]*)([0-9]*)", end)
+        if start == "" or start_match is None or end_match is None:
+            raise ValueError(message)
+        start_column, start_row = start_match.groups()
+        end_column, end_row = end_match.groups()
+        # A cell, column or row on its own ends where it starts.
+        if colon == "":
+            end_column, end_row = start_column, start_row
+
+        # Letters on one end only, eg. "A:3" or "A1:", name no block of cells.
+        if (start_column == "") != (end_column == ""):
+            raise ValueError(message)
+        # A row number on the end only, eg. "A:C5", is the same.
+        if start_row == "" and end_row != "":
+            raise ValueError(message)
+        # Sheet rows start at 1.
+        for row in (start_row, end_row):
+            if row and int(row) < 1:
+                raise ValueError(message)
+
+        # The API counts from 0 and leaves out the end, eg. the columns A to C are 0 up to 3.
+        # Column letters count in base 26 with no zero digit, eg. "AA" is column 27.
+        if start_column:
+            numbers: list[int] = []
+            for letters in (start_column, end_column):
+                number: int = 0
+                for letter in letters:
+                    number = number * 26 + ord(letter) - ord("A") + 1
+                numbers.append(number)
+            grid["startColumnIndex"] = min(numbers) - 1
+            grid["endColumnIndex"] = max(numbers)
+        # No end row leaves the range open down to the last row of the tab.
+        if start_row and end_row:
+            grid["startRowIndex"] = min(int(start_row), int(end_row)) - 1
+            grid["endRowIndex"] = max(int(start_row), int(end_row))
+        elif start_row:
+            grid["startRowIndex"] = int(start_row) - 1
+        return grid
 
     def __repr__(self) -> str:
         return f"{self.title or '<untitled>'} | ID: {self.sheet_id} | Index: {self.index} | Size: {self.row_count}x{self.column_count}"

@@ -37,21 +37,35 @@ if TYPE_CHECKING:
     )
 
 __all__ = (
+    "AddBandingRequestTyped",
+    "AddConditionalFormatRuleRequestTyped",
     "AddSheetRequestTyped",
     "AddSheetResponseTyped",
     "AppendValuesResponseTyped",
     "AutoResizeDimensionsRequestTyped",
+    "BandedRangeTyped",
+    "BandingPropertiesTyped",
     "BatchUpdateSpreadsheetRequestTyped",
     "BatchUpdateSpreadsheetResponseTyped",
     "BatchUpdateValuesRequestTyped",
     "BatchUpdateValuesResponseTyped",
     "BlobPersonalTyped",
+    "BooleanConditionTyped",
+    "BooleanRuleTyped",
+    "BorderTyped",
     "CalendarID",
     "CellDataTyped",
     "CellFormatTyped",
     "ClearValuesResponseTyped",
+    "ColorStyleTyped",
+    "ColorTyped",
+    "ConditionValueTyped",
+    "ConditionalFormatRuleTyped",
+    "DataValidationRuleTyped",
+    "DeleteBandingRequestTyped",
     "DeleteDimensionRequestTyped",
     "DeleteSheetRequestTyped",
+    "DimensionPropertiesTyped",
     "DimensionRangeTyped",
     "EventListsTyped",
     "EventTimeTyped",
@@ -67,12 +81,14 @@ __all__ = (
     "KeepNoteTyped",
     "LabelID",
     "MailLabelTyped",
+    "MergeCellsRequestTyped",
     "NotePersonalLabelTyped",
     "NotePersonalPartTyped",
     "NotePersonalPartsTyped",
     "NotePersonalResponse",
     "NotePersonalTimestampsTyped",
     "NotePersonalTyped",
+    "NumberFormatTyped",
     "ReminderOverridesTyped",
     "RemindersTyped",
     "RepeatCellRequestTyped",
@@ -84,6 +100,8 @@ __all__ = (
     "SpreadsheetPropertiesTyped",
     "SpreadsheetTyped",
     "TextFormatTyped",
+    "UpdateBordersRequestTyped",
+    "UpdateDimensionPropertiesRequestTyped",
     "UpdateSheetPropertiesRequestTyped",
     "UpdateValuesResponseTyped",
     "ValueRangeTyped",
@@ -436,6 +454,7 @@ class SheetTyped(TypedDict, total=False):
     """
 
     properties: SheetPropertiesTyped
+    bandedRanges: list[BandedRangeTyped]
 
 
 class SpreadsheetPropertiesTyped(TypedDict, total=False):
@@ -566,6 +585,30 @@ class DimensionRangeTyped(TypedDict, total=False):
     endIndex: int
 
 
+class ColorTyped(TypedDict, total=False):
+    """A colour as its red, green and blue channels, each from 0 to 1.
+
+    The API leaves a channel of 0 out of a response, so black reads back as `{}`.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/other#color
+    """
+
+    red: float
+    green: float
+    blue: float
+    alpha: float
+
+
+class ColorStyleTyped(TypedDict, total=False):
+    """A colour, either as RGB channels or as a colour of the spreadsheet's theme. gap sends `rgbColor`.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/other#colorstyle
+    """
+
+    rgbColor: ColorTyped
+    themeColor: str
+
+
 class TextFormatTyped(TypedDict, total=False):
     """The text style of a cell.
 
@@ -578,6 +621,17 @@ class TextFormatTyped(TypedDict, total=False):
     underline: bool
     fontFamily: str
     fontSize: int
+    foregroundColorStyle: ColorStyleTyped
+
+
+class NumberFormatTyped(TypedDict):
+    """How a cell shows its number. The pattern, when given, decides the display over the type.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/cells#numberformat
+    """
+
+    type: str
+    pattern: NotRequired[str]
 
 
 class CellFormatTyped(TypedDict, total=False):
@@ -587,6 +641,11 @@ class CellFormatTyped(TypedDict, total=False):
     """
 
     textFormat: TextFormatTyped
+    backgroundColorStyle: ColorStyleTyped
+    horizontalAlignment: str
+    verticalAlignment: str
+    wrapStrategy: str
+    numberFormat: NumberFormatTyped
 
 
 class CellDataTyped(TypedDict, total=False):
@@ -654,13 +713,163 @@ class DeleteSheetRequestTyped(TypedDict):
     sheetId: int
 
 
+class ConditionValueTyped(TypedDict, total=False):
+    """One value a condition compares against, eg. an entry of a dropdown's list.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/other#conditionvalue
+    """
+
+    userEnteredValue: str
+
+
+class BooleanConditionTyped(TypedDict):
+    """A test a cell passes or fails, eg. "BOOLEAN" for a checkbox or "NOT_BLANK" for a filled cell.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/other#booleancondition
+    """
+
+    type: str
+    values: NotRequired[list[ConditionValueTyped]]
+
+
+class DataValidationRuleTyped(TypedDict):
+    """The values a cell accepts, eg. a checkbox or a dropdown's list.
+
+    `showCustomUi` shows a dropdown's list in the cell. `strict` refuses a value typed in Sheets that isn't in the list.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/other#datavalidationrule
+    """
+
+    condition: BooleanConditionTyped
+    showCustomUi: NotRequired[bool]
+    strict: NotRequired[bool]
+
+
 class SetDataValidationRequestTyped(TypedDict):
     """Set the data validation of the cells in a range, eg. a checkbox or a dropdown.
 
-    gap sends no `rule`, which clears the data validation of the range.
+    No `rule` clears the data validation of the range.
     """
 
     range: GridRangeTyped
+    rule: NotRequired[DataValidationRuleTyped]
+
+
+class BorderTyped(TypedDict):
+    """One side of a cell's border.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/cells#border
+    """
+
+    style: str
+    colorStyle: ColorStyleTyped
+
+
+class UpdateBordersRequestTyped(TypedDict):
+    """Draw the borders of a range. A side left out keeps the border it has.
+
+    `innerHorizontal` and `innerVertical` are the lines between the cells of the range.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/request#updatebordersrequest
+    """
+
+    range: GridRangeTyped
+    top: NotRequired[BorderTyped]
+    bottom: NotRequired[BorderTyped]
+    left: NotRequired[BorderTyped]
+    right: NotRequired[BorderTyped]
+    innerHorizontal: NotRequired[BorderTyped]
+    innerVertical: NotRequired[BorderTyped]
+
+
+class BandingPropertiesTyped(TypedDict, total=False):
+    """The colours of a banded range: the header row, the first and second alternating rows, and the footer row.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/sheets#bandingproperties
+    """
+
+    headerColorStyle: ColorStyleTyped
+    firstBandColorStyle: ColorStyleTyped
+    secondBandColorStyle: ColorStyleTyped
+    footerColorStyle: ColorStyleTyped
+
+
+class BandedRangeTyped(TypedDict, total=False):
+    """A range of rows filled with alternating colours.
+
+    The API gives a new banded range its `bandedRangeId`, so a request to add one leaves the ID out.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/sheets#bandedrange
+    """
+
+    bandedRangeId: int
+    range: GridRangeTyped
+    rowProperties: BandingPropertiesTyped
+
+
+class AddBandingRequestTyped(TypedDict):
+    """Fill a range with alternating row colours. A range that overlaps another banded range is refused."""
+
+    bandedRange: BandedRangeTyped
+
+
+class DeleteBandingRequestTyped(TypedDict):
+    """Remove a banded range by its `bandedRangeId`. The cells keep their values and format."""
+
+    bandedRangeId: int
+
+
+class DimensionPropertiesTyped(TypedDict, total=False):
+    """The properties of a run of rows or columns.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/sheets#dimensionproperties
+    """
+
+    pixelSize: int
+
+
+class UpdateDimensionPropertiesRequestTyped(TypedDict):
+    """Change the properties of a run of rows or columns, eg. their width.
+
+    `fields` names what changes, eg. "pixelSize". The rest of the properties are left as they were.
+    """
+
+    range: DimensionRangeTyped
+    properties: DimensionPropertiesTyped
+    fields: str
+
+
+class BooleanRuleTyped(TypedDict):
+    """A conditional format: the format a cell takes while it passes the condition.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/sheets#booleanrule
+    """
+
+    condition: BooleanConditionTyped
+    format: CellFormatTyped
+
+
+class ConditionalFormatRuleTyped(TypedDict):
+    """A conditional format rule and the ranges it covers.
+
+    https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets/sheets#conditionalformatrule
+    """
+
+    ranges: list[GridRangeTyped]
+    booleanRule: BooleanRuleTyped
+
+
+class AddConditionalFormatRuleRequestTyped(TypedDict):
+    """Add a conditional format rule to a tab. With no `index`, the new rule goes first and wins over the older rules."""
+
+    rule: ConditionalFormatRuleTyped
+
+
+class MergeCellsRequestTyped(TypedDict):
+    """Merge the cells of a range. "MERGE_ALL" merges the whole range into one cell."""
+
+    range: GridRangeTyped
+    mergeType: str
 
 
 class SheetsRequestTyped(TypedDict, total=False):
@@ -677,6 +886,12 @@ class SheetsRequestTyped(TypedDict, total=False):
     deleteDimension: DeleteDimensionRequestTyped
     deleteSheet: DeleteSheetRequestTyped
     setDataValidation: SetDataValidationRequestTyped
+    updateBorders: UpdateBordersRequestTyped
+    addBanding: AddBandingRequestTyped
+    deleteBanding: DeleteBandingRequestTyped
+    updateDimensionProperties: UpdateDimensionPropertiesRequestTyped
+    addConditionalFormatRule: AddConditionalFormatRuleRequestTyped
+    mergeCells: MergeCellsRequestTyped
 
 
 class BatchUpdateSpreadsheetRequestTyped(TypedDict):

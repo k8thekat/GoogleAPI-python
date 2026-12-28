@@ -25,6 +25,7 @@ import getpass
 import importlib
 import json
 import logging
+import re
 import socket
 import sys
 import threading
@@ -79,14 +80,27 @@ if TYPE_CHECKING:
     from google.auth.external_account_authorized_user import Credentials
     from googleapiclient.http import HttpRequest
 
-    from ._enums import LocalTimeZoneEnum
+    from ._enums import (
+        LocalTimeZoneEnum,
+        SheetsAlignEnum,
+        SheetsBorderEnum,
+        SheetsNumberFormatEnum,
+        SheetsVerticalAlignEnum,
+        SheetsWrapEnum,
+    )
     from ._resources import CalendarResource, KeepResource, MailUserResource, SheetsResource
     from ._types import (
         AddSheetResponseTyped,
+        BandingPropertiesTyped,
         BatchUpdateSpreadsheetRequestTyped,
         BatchUpdateSpreadsheetResponseTyped,
         BatchUpdateValuesRequestTyped,
         BatchUpdateValuesResponseTyped,
+        CellFormatTyped,
+        ColorStyleTyped,
+        ColorTyped,
+        ConditionalFormatRuleTyped,
+        DataValidationRuleTyped,
         EventsDraftTyped,
         GridRangeTyped,
         LabelID,
@@ -94,6 +108,8 @@ if TYPE_CHECKING:
         NotePersonalResponse,
         SheetsRequestTyped,
         SpreadsheetTyped,
+        TextFormatTyped,
+        UpdateBordersRequestTyped,
         ValueRangeTyped,
     )
 
@@ -1931,6 +1947,8 @@ class SheetsService(GoogleService):
     - Read, overwrite, append to and clear the values of a range, or write single cells.
     - Insert and delete rows.
     - Bold and freeze a header row, and fit the columns to their content.
+    - Format cells, set column widths, and merge cells.
+    - Add checkboxes, dropdowns, banding, borders and highlights.
     - The methods that work on a tab take the :class:`SpreadsheetTab`, which carries its spreadsheet's ID.
       A method that changes a tab returns the tab as the spreadsheet now has it. Keep the returned tab for the next call,
       eg. `tab = sheets.format_header(tab=tab)`.
@@ -1964,6 +1982,16 @@ class SheetsService(GoogleService):
         return request.execute()
 
     @staticmethod
+    def _rgb_color(color: str) -> ColorTyped:
+        # "#RGB" is short for "#RRGGBB", eg. "#FA0" is "#FFAA00".
+        if re.fullmatch(r"#[0-9A-Fa-f]{3}", color):
+            color = "#" + "".join([digit * 2 for digit in color[1:]])
+        if not re.fullmatch(r"#[0-9A-Fa-f]{6}", color):
+            raise ValueError(f'A colour must be "#RGB" or "#RRGGBB", eg. "#B7E1CD". | Value: {color}')
+        # The API takes each channel from 0 to 1.
+        return {"red": int(color[1:3], 16) / 255, "green": int(color[3:5], 16) / 255, "blue": int(color[5:7], 16) / 255}
+
+    @staticmethod
     def _spreadsheet_id(tab: SpreadsheetTab) -> str:
         if not tab.spreadsheet_id:
             raise ValueError(f"`tab` has no `spreadsheet_id`. Use a tab from `Spreadsheet.tabs`. | Value: {tab!r}")
@@ -1977,6 +2005,343 @@ class SheetsService(GoogleService):
                 return updated
 
         raise ValueError(f"Unexpected response, the spreadsheet no longer has the tab. | Value: {res['updatedSpreadsheet']}")
+
+    def add_banding(
+        self,
+        tab: SpreadsheetTab,
+        cells: str = "",
+        header_color: Union[str, None] = "#BDBDBD",
+        first_color: str = "#FFFFFF",
+        second_color: str = "#F3F3F3",
+        footer_color: Union[str, None] = None,
+        replace: bool = False,
+    ) -> SpreadsheetTab:
+        """Fill the rows of a range with alternating colours, under a header row in `header_color`.
+
+        Banding the whole tab, the default, also bands the rows added to the tab later.
+        - A cell holds only one banding. A second banding over a banded cell raises :exc:`HttpError`.
+          Pass `replace=True` to remove the tab's banding first.
+        - A Sheets table has its row colours built in, so banding over a table raises :exc:`HttpError` too.
+        - A fill set with :meth:`format_cells` shows over the banding colours.
+
+        Parameters
+        ----------
+        tab : :class:`SpreadsheetTab`
+            The tab to band, from :attr:`Spreadsheet.tabs` or :meth:`Spreadsheet.find_tab`.
+        cells : :class:`str`, optional
+            The cells to band, in A1 notation without the tab's name, eg. "A1:E20", by default "".
+            - "" bands the whole tab.
+        header_color : :class:`str` | None, optional
+            The colour of the range's first row, as "#RGB" or "#RRGGBB", by default "#BDBDBD", a light grey.
+            - None bands the first row like the rows under it.
+        first_color : :class:`str`, optional
+            The colour of the row under the header, and of every other row from there down, by default "#FFFFFF", white.
+        second_color : :class:`str`, optional
+            The colour of the rows between the rows in `first_color`, by default "#F3F3F3", a lighter grey.
+        footer_color : :class:`str` | None, optional
+            The colour of the range's last row, by default None.
+            - None bands the last row like the rows above it.
+        replace : :class:`bool`, optional
+            If every banding on the tab is removed before the new banding is added or not, by default False.
+
+        Returns
+        -------
+        :class:`SpreadsheetTab`
+            The tab after the change. Keep it for the next call.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If a colour isn't "#RGB" or "#RRGGBB".
+        :exc:`ValueError`
+            If `cells` isn't A1 notation without the tab's name, eg. "Tools!A1" or "A:3".
+        :exc:`ValueError`
+            If `tab` has no :attr:`SpreadsheetTab.spreadsheet_id`, eg. a tab built by hand.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If the spreadsheet no longer has the tab.
+        :exc:`HttpError`
+            If `cells` overlaps a banded range and `replace` is False.
+        :exc:`HttpError`
+            If `cells` overlaps a Sheets table.
+        :exc:`ValueError`
+            If the API response leaves out the tab. A successful call never sends that response.
+
+        """
+        row_properties: BandingPropertiesTyped = {
+            "firstBandColorStyle": {"rgbColor": self._rgb_color(first_color)},
+            "secondBandColorStyle": {"rgbColor": self._rgb_color(second_color)},
+        }
+        if header_color is not None:
+            row_properties["headerColorStyle"] = {"rgbColor": self._rgb_color(header_color)}
+        if footer_color is not None:
+            row_properties["footerColorStyle"] = {"rgbColor": self._rgb_color(footer_color)}
+        grid: GridRangeTyped = tab.grid_range(cells=cells)
+        spreadsheet_id: str = self._spreadsheet_id(tab)
+
+        requests: list[SheetsRequestTyped] = []
+        if replace is True:
+            # We only ask for each tab's ID and the IDs of its bandings.
+            request: HttpRequest = self.service.spreadsheets().get(
+                spreadsheetId=spreadsheet_id,
+                fields="sheets(properties.sheetId,bandedRanges.bandedRangeId)",
+            )
+            spreadsheet: SpreadsheetTyped = request.execute()
+            # The API leaves an ID of 0 out of a response, eg. the first tab's `sheetId`.
+            for entry in spreadsheet.get("sheets", []):
+                if entry.get("properties", {}).get("sheetId", 0) == tab.sheet_id:
+                    banding_ids: list[int] = [banded.get("bandedRangeId", 0) for banded in entry.get("bandedRanges", [])]
+                    requests.extend([{"deleteBanding": {"bandedRangeId": banding_id}} for banding_id in banding_ids])
+
+        requests.append({"addBanding": {"bandedRange": {"range": grid, "rowProperties": row_properties}}})
+        res: BatchUpdateSpreadsheetResponseTyped = self._batch_update(spreadsheet_id=spreadsheet_id, requests=requests)
+        return self._updated_tab(res=res, tab=tab)
+
+    def add_borders(
+        self,
+        tab: SpreadsheetTab,
+        cells: str,
+        *,
+        outer: Union[SheetsBorderEnum, None] = None,
+        inner_horizontal: Union[SheetsBorderEnum, None] = None,
+        inner_vertical: Union[SheetsBorderEnum, None] = None,
+        top: Union[SheetsBorderEnum, None] = None,
+        bottom: Union[SheetsBorderEnum, None] = None,
+        left: Union[SheetsBorderEnum, None] = None,
+        right: Union[SheetsBorderEnum, None] = None,
+        color: str = "#000000",
+    ) -> SpreadsheetTab:
+        """Draw borders around and inside a range of cells.
+
+        A side with no style, from its own parameter or from `outer`, keeps the border it has.
+        - `outer` sets the top, bottom, left and right sides together.
+        - A side given by name wins over `outer`, eg. `outer=SheetsBorderEnum.solid, bottom=SheetsBorderEnum.double`.
+        - :attr:`SheetsBorderEnum.none` removes the border of a side.
+        - With no side given, the call sends no request and returns `tab`.
+
+        Parameters
+        ----------
+        tab : :class:`SpreadsheetTab`
+            The tab to draw on, from :attr:`Spreadsheet.tabs` or :meth:`Spreadsheet.find_tab`.
+        cells : :class:`str`
+            The cells to draw borders on, in A1 notation without the tab's name, eg. "A1:E20".
+            - "" draws on the whole tab.
+        outer : :class:`SheetsBorderEnum` | None, optional
+            The style of the four outside edges of the range, by default None.
+        inner_horizontal : :class:`SheetsBorderEnum` | None, optional
+            The style of the lines between the rows of the range, by default None.
+        inner_vertical : :class:`SheetsBorderEnum` | None, optional
+            The style of the lines between the columns of the range, by default None.
+        top : :class:`SheetsBorderEnum` | None, optional
+            The style of the range's top edge, by default None.
+            - None takes the style of `outer`.
+        bottom : :class:`SheetsBorderEnum` | None, optional
+            The style of the range's bottom edge, by default None.
+            - None takes the style of `outer`.
+        left : :class:`SheetsBorderEnum` | None, optional
+            The style of the range's left edge, by default None.
+            - None takes the style of `outer`.
+        right : :class:`SheetsBorderEnum` | None, optional
+            The style of the range's right edge, by default None.
+            - None takes the style of `outer`.
+        color : :class:`str`, optional
+            The colour of the borders drawn by the call, as "#RGB" or "#RRGGBB", by default "#000000", black.
+
+        Returns
+        -------
+        :class:`SpreadsheetTab`
+            The refreshed `SpreadsheetTab`, or `tab` unchanged when no side is given.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If `color` isn't "#RGB" or "#RRGGBB".
+        :exc:`ValueError`
+            If `cells` isn't A1 notation without the tab's name, eg. "Tools!A1" or "A:3".
+        :exc:`ValueError`
+            If `tab` has no :attr:`SpreadsheetTab.spreadsheet_id`, eg. a tab built by hand.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If the spreadsheet no longer has the tab.
+        :exc:`ValueError`
+            If the API response leaves out the tab. A successful call never sends that response.
+
+        """
+        color_style: ColorStyleTyped = {"rgbColor": self._rgb_color(color)}
+        update: UpdateBordersRequestTyped = {"range": tab.grid_range(cells=cells)}
+        # A side given by name wins over `outer`.
+        top = top if top is not None else outer
+        bottom = bottom if bottom is not None else outer
+        left = left if left is not None else outer
+        right = right if right is not None else outer
+        if top is not None:
+            update["top"] = {"style": top.value, "colorStyle": color_style}
+        if bottom is not None:
+            update["bottom"] = {"style": bottom.value, "colorStyle": color_style}
+        if left is not None:
+            update["left"] = {"style": left.value, "colorStyle": color_style}
+        if right is not None:
+            update["right"] = {"style": right.value, "colorStyle": color_style}
+        if inner_horizontal is not None:
+            update["innerHorizontal"] = {"style": inner_horizontal.value, "colorStyle": color_style}
+        if inner_vertical is not None:
+            update["innerVertical"] = {"style": inner_vertical.value, "colorStyle": color_style}
+
+        # Only the range and no side, so we skip the request.
+        if len(update) == 1:
+            return tab
+
+        res: BatchUpdateSpreadsheetResponseTyped = self._batch_update(
+            spreadsheet_id=self._spreadsheet_id(tab),
+            requests=[{"updateBorders": update}],
+        )
+        return self._updated_tab(res=res, tab=tab)
+
+    def add_checkboxes(self, tab: SpreadsheetTab, cells: str) -> SpreadsheetTab:
+        """Put a checkbox in each cell of a range. A cell holding TRUE shows a ticked box.
+
+        - Name the cells under the header, eg. "D2:D", to keep the header cell as text.
+        - The checkboxes replace any other data validation on the cells, eg. a dropdown.
+
+        Parameters
+        ----------
+        tab : :class:`SpreadsheetTab`
+            The tab to change, from :attr:`Spreadsheet.tabs` or :meth:`Spreadsheet.find_tab`.
+        cells : :class:`str`
+            The cells to give a checkbox, in A1 notation without the tab's name, eg. "D2:D".
+            - :func:`column_ranges` gives the cells under each header.
+
+        Returns
+        -------
+        :class:`SpreadsheetTab`
+            The tab after the change. Keep it for the next call.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If `cells` isn't A1 notation without the tab's name, eg. "Tools!A1" or "A:3".
+        :exc:`ValueError`
+            If `tab` has no :attr:`SpreadsheetTab.spreadsheet_id`, eg. a tab built by hand.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If the spreadsheet no longer has the tab.
+        :exc:`ValueError`
+            If the API response leaves out the tab. A successful call never sends that response.
+
+        """
+        grid: GridRangeTyped = tab.grid_range(cells=cells)
+        res: BatchUpdateSpreadsheetResponseTyped = self._batch_update(
+            spreadsheet_id=self._spreadsheet_id(tab),
+            requests=[{"setDataValidation": {"range": grid, "rule": {"condition": {"type": "BOOLEAN"}}}}],
+        )
+        return self._updated_tab(res=res, tab=tab)
+
+    def add_dropdown(self, tab: SpreadsheetTab, cells: str, options: Sequence[str], strict: bool = False) -> SpreadsheetTab:
+        """Give each cell of a range a dropdown list of options to pick from.
+
+        - The dropdown replaces any other data validation on the cells, eg. a checkbox.
+        - A value already in a cell stays, even when it isn't one of `options`.
+
+        Parameters
+        ----------
+        tab : :class:`SpreadsheetTab`
+            The tab to change, from :attr:`Spreadsheet.tabs` or :meth:`Spreadsheet.find_tab`.
+        cells : :class:`str`
+            The cells to give a dropdown, in A1 notation without the tab's name, eg. "E2:E".
+            - :func:`column_ranges` gives the cells under each header.
+        options : Sequence[:class:`str`]
+            The entries of the list, in the order the list shows them, eg. `["Ordered", "Arrived"]`.
+        strict : :class:`bool`, optional
+            If Sheets refuses a typed value that isn't one of `options` or not, by default False.
+            - False accepts the value and marks the cell with a warning.
+            - A value written through the API, eg. with :meth:`update_cell`, is accepted either way.
+
+        Returns
+        -------
+        :class:`SpreadsheetTab`
+            The tab after the change. Keep it for the next call.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If `options` is empty.
+        :exc:`ValueError`
+            If `cells` isn't A1 notation without the tab's name, eg. "Tools!A1" or "A:3".
+        :exc:`ValueError`
+            If `tab` has no :attr:`SpreadsheetTab.spreadsheet_id`, eg. a tab built by hand.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If the spreadsheet no longer has the tab.
+        :exc:`ValueError`
+            If the API response leaves out the tab. A successful call never sends that response.
+
+        """
+        if len(options) == 0:
+            raise ValueError("`options` must hold at least 1 entry for the dropdown's list.")
+        grid: GridRangeTyped = tab.grid_range(cells=cells)
+        # `showCustomUi` shows the list in the cell. Without it the cell only refuses or marks a value.
+        rule: DataValidationRuleTyped = {
+            "condition": {"type": "ONE_OF_LIST", "values": [{"userEnteredValue": option} for option in options]},
+            "showCustomUi": True,
+            "strict": strict,
+        }
+        res: BatchUpdateSpreadsheetResponseTyped = self._batch_update(
+            spreadsheet_id=self._spreadsheet_id(tab),
+            requests=[{"setDataValidation": {"range": grid, "rule": rule}}],
+        )
+        return self._updated_tab(res=res, tab=tab)
+
+    def add_highlight(self, tab: SpreadsheetTab, cells: str, color: str = "#B7E1CD") -> SpreadsheetTab:
+        """Fill each cell of a range with a colour while the cell holds a value. An empty cell keeps its fill.
+
+        - Clearing a cell's value takes its fill away.
+        - :meth:`clear_format` doesn't remove a highlight. Remove it in Sheets, under Format > Conditional formatting.
+
+        Parameters
+        ----------
+        tab : :class:`SpreadsheetTab`
+            The tab to change, from :attr:`Spreadsheet.tabs` or :meth:`Spreadsheet.find_tab`.
+        cells : :class:`str`
+            The cells to highlight, in A1 notation without the tab's name, eg. "A2:A".
+        color : :class:`str`, optional
+            The fill of a cell holding a value, as "#RGB" or "#RRGGBB", by default "#B7E1CD", a light green.
+
+        Returns
+        -------
+        :class:`SpreadsheetTab`
+            The tab after the change. Keep it for the next call.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If `color` isn't "#RGB" or "#RRGGBB".
+        :exc:`ValueError`
+            If `cells` isn't A1 notation without the tab's name, eg. "Tools!A1" or "A:3".
+        :exc:`ValueError`
+            If `tab` has no :attr:`SpreadsheetTab.spreadsheet_id`, eg. a tab built by hand.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If the spreadsheet no longer has the tab.
+        :exc:`ValueError`
+            If the API response leaves out the tab. A successful call never sends that response.
+
+        """
+        color_style: ColorStyleTyped = {"rgbColor": self._rgb_color(color)}
+        grid: GridRangeTyped = tab.grid_range(cells=cells)
+        rule: ConditionalFormatRuleTyped = {
+            "ranges": [grid],
+            "booleanRule": {"condition": {"type": "NOT_BLANK"}, "format": {"backgroundColorStyle": color_style}},
+        }
+        res: BatchUpdateSpreadsheetResponseTyped = self._batch_update(
+            spreadsheet_id=self._spreadsheet_id(tab),
+            requests=[{"addConditionalFormatRule": {"rule": rule}}],
+        )
+        return self._updated_tab(res=res, tab=tab)
 
     def add_tab(self, spreadsheet_id: str, title: str) -> SpreadsheetTab:
         """Add a tab to the end of a spreadsheet.
@@ -2062,6 +2427,89 @@ class SheetsService(GoogleService):
             .append(spreadsheetId=self._spreadsheet_id(tab), range=tab.a1(cells), valueInputOption=value_input.value, body=body)
         )
         return SpreadsheetUpdate(**request.execute())
+
+    def clear_format(self, tab: SpreadsheetTab, cells: str) -> SpreadsheetTab:
+        """Reset the format of a range of cells to the spreadsheet's default, borders included.
+
+        - The values stay.
+        - Checkboxes and dropdowns stay. :meth:`clear_validation` removes them.
+        - Banding from :meth:`add_banding` and highlights from :meth:`add_highlight` stay.
+
+        Parameters
+        ----------
+        tab : :class:`SpreadsheetTab`
+            The tab to change, from :attr:`Spreadsheet.tabs` or :meth:`Spreadsheet.find_tab`.
+        cells : :class:`str`
+            The cells to reset, in A1 notation without the tab's name, eg. "A2:E".
+            - "" resets the whole tab.
+
+        Returns
+        -------
+        :class:`SpreadsheetTab`
+            The tab after the change. Keep it for the next call.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If `cells` isn't A1 notation without the tab's name, eg. "Tools!A1" or "A:3".
+        :exc:`ValueError`
+            If `tab` has no :attr:`SpreadsheetTab.spreadsheet_id`, eg. a tab built by hand.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If the spreadsheet no longer has the tab.
+        :exc:`ValueError`
+            If the API response leaves out the tab. A successful call never sends that response.
+
+        """
+        grid: GridRangeTyped = tab.grid_range(cells=cells)
+        # With no format given, the whole `userEnteredFormat` in `fields` clears the format.
+        res: BatchUpdateSpreadsheetResponseTyped = self._batch_update(
+            spreadsheet_id=self._spreadsheet_id(tab),
+            requests=[{"repeatCell": {"range": grid, "cell": {}, "fields": "userEnteredFormat"}}],
+        )
+        return self._updated_tab(res=res, tab=tab)
+
+    def clear_validation(self, tab: SpreadsheetTab, cells: str) -> SpreadsheetTab:
+        """Remove the checkboxes, dropdowns and other data validation from a range of cells.
+
+        - The values stay. A cell that showed a checkbox shows its value, TRUE or FALSE.
+        - The format stays. :meth:`clear_format` resets it.
+
+        Parameters
+        ----------
+        tab : :class:`SpreadsheetTab`
+            The tab to change, from :attr:`Spreadsheet.tabs` or :meth:`Spreadsheet.find_tab`.
+        cells : :class:`str`
+            The cells to clear, in A1 notation without the tab's name, eg. "D2:D".
+            - "" clears the whole tab.
+
+        Returns
+        -------
+        :class:`SpreadsheetTab`
+            The tab after the change. Keep it for the next call.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If `cells` isn't A1 notation without the tab's name, eg. "Tools!A1" or "A:3".
+        :exc:`ValueError`
+            If `tab` has no :attr:`SpreadsheetTab.spreadsheet_id`, eg. a tab built by hand.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If the spreadsheet no longer has the tab.
+        :exc:`ValueError`
+            If the API response leaves out the tab. A successful call never sends that response.
+
+        """
+        grid: GridRangeTyped = tab.grid_range(cells=cells)
+        # A data validation with no rule clears the checkboxes and dropdowns.
+        res: BatchUpdateSpreadsheetResponseTyped = self._batch_update(
+            spreadsheet_id=self._spreadsheet_id(tab),
+            requests=[{"setDataValidation": {"range": grid}}],
+        )
+        return self._updated_tab(res=res, tab=tab)
 
     def clear_values(self, tab: SpreadsheetTab, cells: str) -> SpreadsheetUpdate:
         """Clear the values of cells on a tab. The cells keep their format.
@@ -2265,6 +2713,146 @@ class SheetsService(GoogleService):
         res: BatchUpdateSpreadsheetResponseTyped = self._batch_update(
             spreadsheet_id=self._spreadsheet_id(tab),
             requests=[{"autoResizeDimensions": {"dimensions": {"sheetId": tab.sheet_id, "dimension": "COLUMNS", "startIndex": 0}}}],
+        )
+        return self._updated_tab(res=res, tab=tab)
+
+    def format_cells(
+        self,
+        tab: SpreadsheetTab,
+        cells: str = "",
+        *,
+        bold: Union[bool, None] = None,
+        italic: Union[bool, None] = None,
+        underline: Union[bool, None] = None,
+        strikethrough: Union[bool, None] = None,
+        font: Union[str, None] = None,
+        font_size: Union[int, None] = None,
+        text_color: Union[str, None] = None,
+        fill_color: Union[str, None] = None,
+        align: Union[SheetsAlignEnum, None] = None,
+        vertical_align: Union[SheetsVerticalAlignEnum, None] = None,
+        wrap: Union[SheetsWrapEnum, None] = None,
+        number_format: Union[SheetsNumberFormatEnum, None] = None,
+        pattern: Union[str, None] = None,
+    ) -> SpreadsheetTab:
+        """Format the text, colours, alignment and number display of a range of cells.
+
+        Only the settings passed change. The rest of each cell's format stays, eg. a currency format stays after `bold=True`.
+        - None, the default for each setting, leaves that setting as it is.
+        - False turns a setting off, eg. `bold=False`.
+        - With no setting passed, the call sends no request and returns `tab`.
+
+        Parameters
+        ----------
+        tab : :class:`SpreadsheetTab`
+            The tab to format, from :attr:`Spreadsheet.tabs` or :meth:`Spreadsheet.find_tab`.
+        cells : :class:`str`, optional
+            The cells to format, in A1 notation without the tab's name, eg. "A2:C", by default "".
+            - "" formats the whole tab.
+            - Whole columns and rows work too, eg. "A:E" and "1:3".
+            - :func:`column_ranges` gives the cells under each header.
+        bold : :class:`bool` | None, optional
+            If the text is bold or not, by default None.
+        italic : :class:`bool` | None, optional
+            If the text is italic or not, by default None.
+        underline : :class:`bool` | None, optional
+            If the text is underlined or not, by default None.
+        strikethrough : :class:`bool` | None, optional
+            If the text is struck through or not, by default None.
+        font : :class:`str` | None, optional
+            The name of the font, eg. "Roboto Mono", by default None.
+        font_size : :class:`int` | None, optional
+            The size of the text in points, eg. 12, by default None.
+        text_color : :class:`str` | None, optional
+            The colour of the text, as "#RGB" or "#RRGGBB", by default None.
+        fill_color : :class:`str` | None, optional
+            The background colour of the cells, as "#RGB" or "#RRGGBB", by default None.
+        align : :class:`SheetsAlignEnum` | None, optional
+            How the text lines up across the cell, by default None.
+        vertical_align : :class:`SheetsVerticalAlignEnum` | None, optional
+            How the text lines up from the top to the bottom of the cell, by default None.
+        wrap : :class:`SheetsWrapEnum` | None, optional
+            What the cell does with text longer than the cell is wide, by default None.
+        number_format : :class:`SheetsNumberFormatEnum` | None, optional
+            How the cell shows a number, eg. :attr:`SheetsNumberFormatEnum.currency`, by default None.
+            - The new number format replaces the cell's earlier type and pattern, eg. a date pattern.
+        pattern : :class:`str` | None, optional
+            The pattern that shows the number, eg. `"$"#,##0.00` or `m/d/yyyy`, by default None.
+            - Pass it with `number_format`.
+            - None shows the default pattern of `number_format` for the spreadsheet's locale.
+
+        Returns
+        -------
+        :class:`SpreadsheetTab`
+            The refreshed `SpreadsheetTab`, or `tab` unchanged when no setting is passed.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If `pattern` is given without `number_format`.
+        :exc:`ValueError`
+            If `text_color` isn't "#RGB" or "#RRGGBB".
+        :exc:`ValueError`
+            If `fill_color` isn't "#RGB" or "#RRGGBB".
+        :exc:`ValueError`
+            If `cells` isn't A1 notation without the tab's name, eg. "Tools!A1" or "A:3".
+        :exc:`ValueError`
+            If `tab` has no :attr:`SpreadsheetTab.spreadsheet_id`, eg. a tab built by hand.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If the spreadsheet no longer has the tab.
+        :exc:`ValueError`
+            If the API response leaves out the tab. A successful call never sends that response.
+
+        """
+        if pattern is not None and number_format is None:
+            raise ValueError(f"`pattern` needs a `number_format` to go with it. | Pattern: {pattern}")
+
+        text_format: TextFormatTyped = {}
+        if bold is not None:
+            text_format["bold"] = bold
+        if italic is not None:
+            text_format["italic"] = italic
+        if underline is not None:
+            text_format["underline"] = underline
+        if strikethrough is not None:
+            text_format["strikethrough"] = strikethrough
+        if font is not None:
+            text_format["fontFamily"] = font
+        if font_size is not None:
+            text_format["fontSize"] = font_size
+        if text_color is not None:
+            text_format["foregroundColorStyle"] = {"rgbColor": self._rgb_color(text_color)}
+
+        cell_format: CellFormatTyped = {}
+        if fill_color is not None:
+            cell_format["backgroundColorStyle"] = {"rgbColor": self._rgb_color(fill_color)}
+        if align is not None:
+            cell_format["horizontalAlignment"] = align.value
+        if vertical_align is not None:
+            cell_format["verticalAlignment"] = vertical_align.value
+        if wrap is not None:
+            cell_format["wrapStrategy"] = wrap.value
+        if number_format is not None:
+            cell_format["numberFormat"] = {"type": number_format.value}
+            if pattern is not None:
+                cell_format["numberFormat"]["pattern"] = pattern
+        grid: GridRangeTyped = tab.grid_range(cells=cells)
+
+        # `fields` names each setting passed by its own path, eg. "userEnteredFormat.textFormat.bold".
+        # A shorter path, eg. "userEnteredFormat.textFormat", would clear the italic and font this call leaves out.
+        # The number format goes in whole, so an earlier pattern doesn't outlive a new type.
+        fields: list[str] = [f"userEnteredFormat.{key}" for key in cell_format]
+        fields.extend([f"userEnteredFormat.textFormat.{key}" for key in text_format])
+        if not fields:
+            return tab
+
+        if text_format:
+            cell_format["textFormat"] = text_format
+        res: BatchUpdateSpreadsheetResponseTyped = self._batch_update(
+            spreadsheet_id=self._spreadsheet_id(tab),
+            requests=[{"repeatCell": {"range": grid, "cell": {"userEnteredFormat": cell_format}, "fields": ",".join(fields)}}],
         )
         return self._updated_tab(res=res, tab=tab)
 
@@ -2489,6 +3077,50 @@ class SheetsService(GoogleService):
             self.update_values(tab=tab, rows=rows, cells=f"A{start}", value_input=value_input)
         return self._updated_tab(res=res, tab=tab)
 
+    def merge_cells(self, tab: SpreadsheetTab, cells: str) -> SpreadsheetTab:
+        """Merge a range of cells into one cell, eg. a title across the top of a table.
+
+        The merged cell keeps the value of the top left cell. The values of the other cells are lost.
+
+        Parameters
+        ----------
+        tab : :class:`SpreadsheetTab`
+            The tab to change, from :attr:`Spreadsheet.tabs` or :meth:`Spreadsheet.find_tab`.
+        cells : :class:`str`
+            The cells to merge, in A1 notation without the tab's name, eg. "A1:E1".
+
+        Returns
+        -------
+        :class:`SpreadsheetTab`
+            The tab after the change. Keep it for the next call.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If `cells` isn't A1 notation without the tab's name, eg. "Tools!A1" or "A:3".
+        :exc:`ValueError`
+            If `tab` has no :attr:`SpreadsheetTab.spreadsheet_id`, eg. a tab built by hand.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If the spreadsheet no longer has the tab.
+        :exc:`HttpError`
+            If the range overlaps only part of a merged cell.
+        :exc:`HttpError`
+            If the range holds frozen and unfrozen rows together.
+        :exc:`HttpError`
+            If the range holds frozen and unfrozen columns together.
+        :exc:`ValueError`
+            If the API response leaves out the tab. A successful call never sends that response.
+
+        """
+        grid: GridRangeTyped = tab.grid_range(cells=cells)
+        res: BatchUpdateSpreadsheetResponseTyped = self._batch_update(
+            spreadsheet_id=self._spreadsheet_id(tab),
+            requests=[{"mergeCells": {"range": grid, "mergeType": "MERGE_ALL"}}],
+        )
+        return self._updated_tab(res=res, tab=tab)
+
     def rename_tab(self, tab: SpreadsheetTab, title: str) -> SpreadsheetTab:
         """Rename a tab.
 
@@ -2527,6 +3159,70 @@ class SheetsService(GoogleService):
             spreadsheet_id=self._spreadsheet_id(tab),
             requests=[{"updateSheetProperties": {"properties": {"sheetId": tab.sheet_id, "title": title}, "fields": "title"}}],
         )
+        return self._updated_tab(res=res, tab=tab)
+
+    def set_column_widths(self, tab: SpreadsheetTab, widths: Mapping[str, int]) -> SpreadsheetTab:
+        """Set the width of columns on a tab in pixels, eg. `{"A": 222, "C:D": 80}`.
+
+        A new tab's columns are 100 pixels wide. :meth:`fit_columns` fits the columns to their content instead.
+
+        Parameters
+        ----------
+        tab : :class:`SpreadsheetTab`
+            The tab to resize, from :attr:`Spreadsheet.tabs` or :meth:`Spreadsheet.find_tab`.
+        widths : Mapping[:class:`str`, :class:`int`]
+            The width in pixels for each column, keyed by the column's letters, eg. "A", or a run of columns, eg. "C:D".
+            - An empty mapping changes no column and sends no request.
+
+        Returns
+        -------
+        :class:`SpreadsheetTab`
+            The refreshed `SpreadsheetTab`, or `tab` unchanged when `widths` is empty.
+
+        Raises
+        ------
+        :exc:`ValueError`
+            If a key of `widths` isn't a column's letters or a run of columns, eg. "A1".
+        :exc:`ValueError`
+            If a width is below 1.
+        :exc:`ValueError`
+            If `tab` has no :attr:`SpreadsheetTab.spreadsheet_id`, eg. a tab built by hand.
+        :exc:`HttpError`
+            If gap didn't create the spreadsheet and `SCOPES` is `drive.file`. See :class:`SheetsService` to widen the scope.
+        :exc:`HttpError`
+            If the spreadsheet no longer has the tab.
+        :exc:`ValueError`
+            If the API response leaves out the tab. A successful call never sends that response.
+
+        """
+        requests: list[SheetsRequestTyped] = []
+        for columns, width in widths.items():
+            if width < 1:
+                raise ValueError(f"A width must be 1 pixel or more. | Columns: {columns} | Value: {width}")
+            grid: GridRangeTyped = tab.grid_range(cells=columns)
+            # Only whole columns, eg. "C" or "C:D", have column indexes and no row indexes.
+            if "startColumnIndex" not in grid or "endColumnIndex" not in grid or "startRowIndex" in grid:
+                raise ValueError(f'A key of `widths` must be a column\'s letters or a run of columns, eg. "A" or "C:D". | Value: {columns}')
+
+            requests.append(
+                {
+                    "updateDimensionProperties": {
+                        "range": {
+                            "sheetId": tab.sheet_id,
+                            "dimension": "COLUMNS",
+                            "startIndex": grid["startColumnIndex"],
+                            "endIndex": grid["endColumnIndex"],
+                        },
+                        "properties": {"pixelSize": width},
+                        "fields": "pixelSize",
+                    },
+                }
+            )
+
+        if not requests:
+            return tab
+
+        res: BatchUpdateSpreadsheetResponseTyped = self._batch_update(spreadsheet_id=self._spreadsheet_id(tab), requests=requests)
         return self._updated_tab(res=res, tab=tab)
 
     def update_cell(
